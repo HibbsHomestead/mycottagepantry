@@ -142,14 +142,7 @@ test('nested ingredient weights match in the editor, reopened duplicate, both pr
     animations: 'disabled',
     fullPage: true,
   })
-  const review = page
-    .getByRole('checkbox', {
-      name: 'I reviewed these warnings and the final label.',
-      exact: true,
-    })
-    .filter({ visible: true })
-  if (await review.count()) await review.check()
-  await page.getByRole('button', { name: 'Print labels', exact: true }).click()
+  await page.getByRole('button', { name: 'Print', exact: true }).click()
   await expect
     .poll(() =>
       page.evaluate(

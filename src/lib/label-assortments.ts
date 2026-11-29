@@ -9,7 +9,7 @@ import {
   type LabelDocument,
 } from './label-studio'
 import { productionRunLines } from './production-run'
-import { mergePrintIssue } from './label-sets'
+import { combinedAllergens, containsStatement } from './label-ingredient-review'
 
 export type AssortmentLine = {
   productId: string
@@ -331,25 +331,13 @@ export function assortmentReview(
     const name = [product.name, product.flavor || product.variant]
       .filter(Boolean)
       .join(' · ')
-    if (!source.nonFood && !source.values['recipe.ingredients'])
-      warnings.push(
-        `${name}: reviewed ingredient and allergen information is missing.`,
-      )
-    warnings.push(
-      ...[...source.warnings, mergePrintIssue(source)].filter(Boolean)
-        .filter(
-          (warning) => !warning.startsWith('Net weight needs review:'),
-        )
-        .map((warning) => `${name}: ${warning}`),
-    )
     return {
       name,
       line,
       ingredients: source.values['recipe.ingredients'],
       allergens: source.values['recipe.allergens'],
-      sourceAllergenStatements: source.allergenReview
-        ? { contains: [], advisories: [...new Set([source.values['recipe.allergenAdvisory'], ...(source.sourceAllergenStatements?.advisories || [])].filter(Boolean))] }
-        : source.sourceAllergenStatements,
+      checkedAllergens: source.allergens,
+      advisory: source.values['recipe.allergenAdvisory'],
       ingredientMode: source.ingredientMerge?.mode || 'parenthetical',
       ...(source.supplierLabelSource ? { supplierLabelSource: source.supplierLabelSource } : {}),
       parts: source.ingredientParts,
@@ -369,6 +357,8 @@ export function assortmentReview(
     ({ line, name }) =>
       `${line.count} ${line.unit === 'package' ? 'selling package' : 'individual item'}${line.count === 1 ? '' : 's'} · ${name} (${line.wrapped ? 'individually packaged' : 'loose in outer container'})`,
   )
+  const allergens = combinedAllergens(products.map((product) => product.checkedAllergens))
+  const combinedContains = component < 0 ? containsStatement(allergens) : ''
   const textBody = [
     component < 0
       ? ['Contents per container:', ...contents].join('\n')
@@ -378,28 +368,20 @@ export function assortmentReview(
         component < 0 ? product.name : '',
         product.ingredients,
         product.allergens,
-        ...(product.sourceAllergenStatements?.contains || []).map(
-          (statement) =>
-            `Reviewed supplier allergen statement: ${statement}`,
-        ),
-        ...(product.sourceAllergenStatements?.advisories || []).map(
-          (statement) => `Reviewed supplier advisory: ${statement}`,
-        ),
-        product.line.advisory
-          ? `Reviewed advisory: ${product.line.advisory}`
-          : '',
+        product.advisory,
       ]
         .filter(Boolean)
         .join('\n'),
     ),
+    combinedContains ? `Combined allergens — ${combinedContains}` : '',
     plan.extraText,
   ]
     .filter(Boolean)
     .join('\n\n')
   const data: LabelData = {
-    values: {},
+    values: { 'assortment.allergens': combinedContains },
     warnings,
-    allergens: [],
+    allergens,
     weightsVerified: warnings.length === 0,
     ingredientParts: [],
   }
@@ -456,6 +438,7 @@ export function assortmentReview(
     document: doc,
     data,
     warnings,
+    combinedContains,
     copies,
     reviewKey,
     target,

@@ -32,7 +32,6 @@ import {
   labelTextLines,
   labelTextBaseline,
   fitIngredientText,
-  assertIngredientFit,
   labelTextRuns,
   type LabelDocument,
   type LabelData,
@@ -132,7 +131,6 @@ export async function exportLabelPdf(
         )
     }
   }
-  assertIngredientFit(d, data)
   const capacity = layout.mode === 'sheet' ? layout.rows * layout.columns : 1
   const media = profile ? printerSize(profile) : d
   for (let first = 0; first < copies; first += capacity) {

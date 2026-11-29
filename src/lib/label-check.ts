@@ -93,7 +93,7 @@ export function checkLabelSet(
         const empty = !elementText(element, data).trim()
         // A known conditional allergen field is intentionally empty when none are declared.
         const optional =
-          (element.binding === 'recipe.allergens' && !data.allergens.length) ||
+          ((element.binding === 'recipe.allergens' || element.binding === 'recipe.allergenAdvisory') && empty) ||
           (element.condition === 'batch' && !data.values['batch.number'])
         if (
           !(element.binding in data.values) ||
@@ -146,6 +146,10 @@ export function checkLabelSet(
 }
 const normalize = (text: string) =>
   text.trim().replace(/\s+/g, ' ').toLowerCase()
+
+export function printWarning(message: string) {
+  return !/verify allergens|allergen statement|allergen review|recipe\.allergen/i.test(message)
+}
 
 export function labelOutputIssues(doc: LabelDocument, data: LabelData, sides: LabelSide[], issues: LabelCheckIssue[]) {
   const usage = labelRunDeclarations(doc, data, sides)

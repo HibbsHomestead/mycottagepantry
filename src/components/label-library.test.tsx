@@ -171,7 +171,7 @@ it('provides one Labels list and opens a complete independent unsaved duplicate 
   fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0])
   expect(api.workspace().label_templates).toEqual([api.document])
 })
-it('requires review of manual text when selecting another product and saves a new independent label', async () => {
+it('shows unchanged manual text as a warning and saves an independent label in one step', async () => {
   const api = setup(),
     user = userEvent.setup()
   render(<api.App />)
@@ -184,13 +184,6 @@ it('requires review of manual text when selecting another product and saves a ne
     screen.getByRole('heading', { name: 'Review manually entered text' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Back: Made for Market loaf')).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-  expect(api.requests.some((r) => r.action === 'labelSave')).toBe(false)
-  await user.click(
-    screen.getByRole('checkbox', {
-      name: 'I reviewed this manual text for the selected product.',
-    }),
-  )
   await user.click(screen.getByRole('button', { name: 'Save' }))
   await screen.findByText(/^Saved ·/)
   const saved = api
@@ -236,20 +229,20 @@ it('keeps shared legacy records and product assignments intact while opening Edi
   expect(api.workspace()).toEqual(before)
   expect(api.requests).toHaveLength(0)
 })
-it('creates a blank draft without a template prerequisite and blocks print until explicit save', async () => {
+it('creates a blank draft without a template prerequisite and saves it when Print is pressed', async () => {
   const api = setup(),
     user = userEvent.setup()
   render(<api.App />)
   await user.click(screen.getByRole('button', { name: 'Create label' }))
   expect(screen.getByLabelText('Label name')).toHaveValue('Untitled label')
   await user.click(screen.getByRole('button', { name: 'Preview/Print' }))
-  await user.click(screen.getByRole('button', { name: 'Print labels' }))
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Save this label before printing or exporting.',
-  )
+  const print = screen.getByRole('button', { name: 'Print' })
+  expect(print).toBeDisabled()
   expect(api.requests).toHaveLength(0)
-  await user.click(screen.getAllByRole('button', { name: 'Cancel' })[0])
-  expect(api.workspace().label_templates).toEqual([api.document])
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Product' }), api.workspace().products[0].id)
+  await user.click(print)
+  await waitFor(() => expect(api.requests.map((entry) => entry.action)).toEqual(['labelSave', 'labelPrint']))
+  expect(api.workspace().label_templates).toContainEqual(api.document)
 })
 
 it('keeps counted bulk deletion and cancellation for independent labels', async () => {

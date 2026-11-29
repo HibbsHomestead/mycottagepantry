@@ -74,7 +74,8 @@ export function productIngredients(
     const issues = data.warnings.flatMap((warning) => {
       if (
         warning.startsWith('Net weight needs review:') ||
-        warning.includes('connected recipe is unavailable')
+        warning.includes('connected recipe is unavailable') ||
+        warning.includes('verify allergens')
       )
         return []
       return [
@@ -92,17 +93,8 @@ export function productIngredients(
       issues.push(
         item.recipeId ? 'Linked recipe unavailable.' : 'No recipe linked.',
       )
-    if (issues.some((issue) => !issue.startsWith('Allergen information not confirmed')) || !data.values['recipe.ingredients'])
+    if (issues.length || !data.values['recipe.ingredients'])
       issues.push('Ingredient statement not reviewed.')
-    if (
-      !data.values['recipe.ingredients'] ||
-      issues.some((issue) =>
-        /allergen|subingredients|unavailable|no recipe|missing|invalid/i.test(
-          issue,
-        ),
-      )
-    )
-      issues.push('Allergen information not confirmed.')
     return { ...section, recipe, data, issues: [...new Set(issues)] }
   }
   return visit(product, new Set())

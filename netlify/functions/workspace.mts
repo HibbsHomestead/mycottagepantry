@@ -53,7 +53,7 @@ import {
   validateSavedLabelContext,
 } from '../../src/lib/saved-labels'
 import { exportCalibrationPdf, exportSvgLabelPdf } from '../lib/label-svg-output'
-import { componentSources, componentWeightSource, majorAllergens, validateAllergenDecisions } from '../../src/lib/label-ingredient-review'
+import { majorAllergens, validateAllergenDecisions, validateAllergenSelection } from '../../src/lib/label-ingredient-review'
 import {
   labelSide,
   labelSides,
@@ -207,7 +207,6 @@ import {
   validIngredientIds,
   validateStandardIngredientOutput,
   labelFonts,
-  assertIngredientFit,
   labelTextRuns,
   imageBindings,
   labelArtworkAssignment,
@@ -854,24 +853,15 @@ export default async (req: Request, context: Context) => {
         if (item.labelStandardIngredientIds !== undefined && !validIngredientIds(item.labelStandardIngredientIds))
           throw new Error('Choose valid compound ingredients for the standard format.')
         const previous = state.products?.find((product) => product.id === item.id)
-        for (const key of ['allergenReview', 'allergenAliases']) {
+        for (const key of ['allergenReview', 'allergenAliases', 'allergenSelection']) {
           if (previous?.[key]) item[key] = previous[key]
           else delete item[key]
         }
       }
-      if (table === 'ingredients' && item.labelComponentWeights) {
-        const text = String(item.subingredients || '').trim()
-        const weights = item.labelComponentWeights
-        const nodes = componentSources(text)
-        const keys: string[] = []
-        const collect = (rows: NonNullable<typeof nodes>) => rows.forEach((row) => {
-          keys.push(row.key)
-          collect(row.children)
-        })
-        if (nodes) collect(nodes)
-        if (weights.text !== text || (weights.sourceRef || '') !== componentWeightSource(item) || !nodes) delete item.labelComponentWeights
-        else if (!weights.shares || typeof weights.shares !== 'object' || Array.isArray(weights.shares) || Object.entries(weights.shares).some(([key, value]) => !keys.includes(key) || typeof value !== 'string' || value.length > 11 || (value !== '' && (!/^(?:\d{1,3}(?:\.\d{1,6})?|\.\d{1,6})$/.test(value) || Number(value) > 100))))
-          throw new Error('Enter supplier weight percentages from 0 to 100.')
+      if (table === 'ingredients') {
+        const oldWeights = state.ingredients.find((ingredient) => ingredient.id === item.id)?.labelComponentWeights
+        if (oldWeights === undefined) delete item.labelComponentWeights
+        else item.labelComponentWeights = oldWeights
       }
       assertSectionCategoryAssignment(
         item,
@@ -1996,7 +1986,7 @@ export default async (req: Request, context: Context) => {
         )
       return new Uint8Array(bytes)
     }
-    async function validateAutoFitOutput(
+    async function loadAutoFitMetrics(
       document: LabelDocument,
       snapshot: ReturnType<typeof resolveLabelData>,
       sides = labelSides(document),
@@ -2042,7 +2032,6 @@ export default async (req: Request, context: Context) => {
             }
           }
         }
-        assertIngredientFit(layout, snapshot)
       }
     }
     if (req.method === 'GET' && requestUrl.searchParams.has('font')) {
@@ -2585,7 +2574,7 @@ export default async (req: Request, context: Context) => {
         selectedRun?.sequence ||
         Array.from({ length: copies }, () => 'front' as const)
       validateLabelRunContent(masterDocument, snapshot, sequence)
-      await validateAutoFitOutput(masterDocument, snapshot, sequence)
+      await loadAutoFitMetrics(masterDocument, snapshot, sequence)
       const deviceProfiles =
         state.settings[0].printerProfilesByDevice?.[deviceKey] || []
       const printerProfile = data.printerProfileId
@@ -2937,6 +2926,16 @@ export default async (req: Request, context: Context) => {
         await client.query('UPDATE products SET data=data || $3::jsonb, updated_at=NOW() WHERE business_id=$1 AND id=$2', [org, product.id, JSON.stringify(patch)])
         productReviewSaved = true
         await audit('Product label format updated', product.name, { productId: product.id, ...patch })
+      } else if (action === 'productAllergenSelection') {
+        if (table !== 'products' || !['Owner', 'Manager'].includes(role))
+          throw new Error('Only an Owner or Manager can save product allergens.')
+        const product = state.products.find((entry) => entry.id === data?.id && !entry.archived)
+        if (!product || product.workflow === 'kit' || resolveLabelData(state, { kind: 'product', id: product.id }).nonFood)
+          throw new Error('Choose a saved food product in this oven.')
+        const allergenSelection = validateAllergenSelection(data)
+        await client.query('UPDATE products SET data=data || $3::jsonb, updated_at=NOW() WHERE business_id=$1 AND id=$2', [org, product.id, JSON.stringify({ allergenSelection })])
+        productReviewSaved = true
+        await audit('Product allergens updated', product.name, { productId: product.id, before: product.allergenSelection || null, after: allergenSelection })
       } else if (action === 'productAllergenReview' || action === 'productAllergenMapping') {
         if (table !== 'products' || !['Owner', 'Manager'].includes(role)) throw new Error('Only an Owner or Manager can review product allergens.')
         const product = state.products.find((entry) => entry.id === data?.id && !entry.archived)
@@ -4453,7 +4452,7 @@ export default async (req: Request, context: Context) => {
         const fitStarted = performance.now()
         const sides = selectedRun?.sequence || ['front'] as const
         validateLabelRunContent(document, snapshot, [...sides])
-        await validateAutoFitOutput(document, snapshot, [...sides])
+        await loadAutoFitMetrics(document, snapshot, [...sides])
         const saveStarted = performance.now()
         const job = {
           id: randomUUID(),

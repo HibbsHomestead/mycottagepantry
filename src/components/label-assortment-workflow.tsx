@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LabelCanvas } from './label-canvas'
 import { RollArtworkPreview } from './label-print-media'
-import { LabelMergeReview, LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
 import { recordLabelPrintTiming } from './label-print-workflow'
 import {
   assortmentReview,
@@ -40,7 +40,6 @@ export function LabelAssortmentWorkflow({
   initialRunId,
   onWorkspace,
   onReviewAllergens,
-  onOpenSource,
 }: {
   workspace: Workspace
   profiles: PrinterProfile[]
@@ -48,7 +47,6 @@ export function LabelAssortmentWorkflow({
   initialRunId?: string
   onWorkspace: (workspace: Workspace) => void
   onReviewAllergens?: ReviewMutation
-  onOpenSource?: (kind: string, item?: Item) => void
 }) {
   const [plan, setPlan] = useState<AssortmentPlan>(() => ({
     name: '',
@@ -61,9 +59,6 @@ export function LabelAssortmentWorkflow({
     extraText: '',
   }))
   const [target, setTarget] = useState<AssortmentTarget>(outer)
-  const [reviewedKey, setReviewedKey] = useState('')
-  const [approvedKey, setApprovedKey] = useState('')
-  const [selectedJob, setSelectedJob] = useState<Item>()
   const [historical, setHistorical] = useState<Item>()
   const [profileId, setProfileId] = useState('')
   const [status, setStatus] = useState('')
@@ -112,11 +107,6 @@ export function LabelAssortmentWorkflow({
       mediaIssue = (cause as Error).message
     }
   }
-  const approved =
-    !!selectedJob &&
-    !!review &&
-    approvedKey === review.reviewKey &&
-    !jobs.find((job) => job.id === selectedJob.id)?.supersededAt
   const productName = (id: string) => {
     const product = products.find((item) => item.id === id)
     return product
@@ -127,8 +117,6 @@ export function LabelAssortmentWorkflow({
   }
   function patch(change: Partial<AssortmentPlan>) {
     setPlan((previous) => ({ ...previous, ...change }))
-    setReviewedKey('')
-    setApprovedKey('')
   }
   function patchGroup(index: number, change: Partial<AssortmentGroup>) {
     patch({
@@ -205,11 +193,9 @@ export function LabelAssortmentWorkflow({
     setBusy(true)
     setError('')
     setStatus(
-      op === 'prepare'
-        ? 'Checking the approved contents and packing selection'
-        : 'Saving label review',
+      op === 'approve' ? 'Preparing labels' : 'Saving packing details',
     )
-    if (op === 'prepare') setCancel(controller)
+    if (op === 'approve') setCancel(controller)
     try {
       const reviewHash =
         op === 'approve' && review
@@ -244,7 +230,31 @@ export function LabelAssortmentWorkflow({
         throw new Error(
           'The oven changed. Reopen Labels and review the selection again.',
         )
-      if (op === 'prepare') {
+      const latest = current.current
+      const next = { ...latest }
+      if (result.presets)
+        next.settings = latest.settings.map((settings, index) =>
+          index === 0
+            ? { ...settings, labelAssortmentPresets: result.presets }
+            : settings,
+        )
+      if (result.job) {
+        const updated = new Map<string, Item>(
+          [...(result.replaced || []), result.job].map((item: Item) => [
+            item.id,
+            item,
+          ]),
+        )
+        next.label_print_jobs = (latest.label_print_jobs || [])
+          .map((item) => {
+            const replacement = updated.get(item.id)
+            updated.delete(item.id)
+            return replacement || item
+          })
+          .concat([...updated.values()])
+      }
+      onWorkspace(next)
+      if (op === 'approve') {
         const snapshot = result.job as Item
         const markup = renderToStaticMarkup(
           <LabelCanvas
@@ -272,42 +282,10 @@ export function LabelAssortmentWorkflow({
             },
           },
         )
-        setStatus(
-          'Print dialog opened. Confirm physical printing separately; no stock was deducted.',
-        )
-        return
-      }
-      const latest = current.current
-      const next = { ...latest }
-      if (result.presets)
-        next.settings = latest.settings.map((settings, index) =>
-          index === 0
-            ? { ...settings, labelAssortmentPresets: result.presets }
-            : settings,
-        )
-      if (result.job) {
-        const updated = new Map<string, Item>(
-          [...(result.replaced || []), result.job].map((item: Item) => [
-            item.id,
-            item,
-          ]),
-        )
-        next.label_print_jobs = (latest.label_print_jobs || [])
-          .map((item) => {
-            const replacement = updated.get(item.id)
-            updated.delete(item.id)
-            return replacement || item
-          })
-          .concat([...updated.values()])
-      }
-      onWorkspace(next)
-      if (op === 'approve' && review) {
-        setSelectedJob(result.job)
-        setApprovedKey(review.reviewKey)
       }
       setStatus(
         op === 'approve'
-          ? 'Approved snapshot saved.'
+          ? 'Print dialog opened. Confirm physical printing separately; no stock was deducted.'
           : op === 'savePreset'
             ? 'Fixed assortment preset saved.'
             : op === 'printed'
@@ -636,18 +614,6 @@ export function LabelAssortmentWorkflow({
                     Offer one component label per selected item or package
                   </label>
                 )}
-                <label>
-                  Reviewed cross-contact advisory (optional){' '}
-                  <input
-                    maxLength={400}
-                    value={line.advisory}
-                    onChange={(event) =>
-                      patchLine(index, position, {
-                        advisory: event.target.value,
-                      })
-                    }
-                  />
-                </label>
                 {group.lines.length > 1 && (
                   <button
                     type="button"
@@ -717,8 +683,6 @@ export function LabelAssortmentWorkflow({
                 .split(':')
                 .map(Number)
               setTarget({ group, component })
-              setReviewedKey('')
-              setApprovedKey('')
             }}
           >
             {plan.groups.flatMap((group, index) => [
@@ -766,8 +730,8 @@ export function LabelAssortmentWorkflow({
         <p className="warning-text">{reviewState.issue}</p>
       )}
       {review && (
-        <section className="stack" aria-label="Review assortment label">
-          <h3>Review {review.document.name}</h3>
+        <section className="stack" aria-label="Assortment label preview">
+          <h3>Preview: {review.document.name}</h3>
           <p>
             {review.copies} label(s) · {review.document.width / 72} ×{' '}
             {review.document.height / 72} in design. Preview shown in CSS
@@ -779,11 +743,9 @@ export function LabelAssortmentWorkflow({
             </p>
           ))}
           {[...new Set(review.products.map(({ line }) => line.productId))].map((id) => (
-            <div key={id}>
-              <LabelMergeReview workspace={workspace} source={{ kind: 'product', id }} mutate={canEdit ? onReviewAllergens : undefined} onOpenSource={canEdit ? onOpenSource : undefined} />
-              <LabelSourceAllergenReview workspace={workspace} source={{ kind: 'product', id }} mutate={canEdit ? onReviewAllergens : undefined} onOpenSource={onOpenSource} />
-            </div>
+            <LabelSourceAllergenReview key={id} workspace={workspace} source={{ kind: 'product', id }} mutate={canEdit ? onReviewAllergens : undefined} showHint={false} />
           ))}
+          {target.component < 0 && <p><strong>Combined allergens</strong> — {review.combinedContains || 'None declared'}</p>}
           <div
             className="studio-assortment-paper"
             tabIndex={0}
@@ -810,19 +772,6 @@ export function LabelAssortmentWorkflow({
             copy, and disable headers and footers. The browser and printer
             driver can override these settings.
           </p>
-          <label>
-            <input
-              type="checkbox"
-              disabled={busy || !!review.warnings.length}
-              checked={reviewedKey === review.reviewKey}
-              onChange={(event) =>
-                setReviewedKey(event.target.checked ? review.reviewKey : '')
-              }
-            />{' '}
-            I verified that the displayed ingredient, allergen and packaging
-            information matches what was actually packed. If the current
-            recipes differ from the actual contents, do not approve.
-          </label>
           <div className="button-row">
             <button
               type="button"
@@ -830,20 +779,11 @@ export function LabelAssortmentWorkflow({
               disabled={
                 busy ||
                 !canEdit ||
-                !!review.warnings.length ||
-                reviewedKey !== review.reviewKey
+                !!mediaIssue
               }
               onClick={() => void action('approve')}
             >
-              Approve snapshot
-            </button>
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={busy || !canEdit || !approved || !!mediaIssue}
-              onClick={() => void action('prepare', selectedJob)}
-            >
-              Print approved labels
+              Print labels
             </button>
             {cancel && (
               <button

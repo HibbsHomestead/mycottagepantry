@@ -702,17 +702,88 @@
 }
 .studio-print-layout {
   display: grid;
-  grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  gap: 12px 18px;
   align-items: start;
+  scroll-margin-top: 8px;
 }
 .studio-print-controls {
-  padding: var(--card-padding);
+  padding: 16px;
   display: grid;
-  gap: 22px;
+  gap: 12px;
 }
-.studio-print-controls .studio-source {
+.studio-print-controls h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.studio-print-required {
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 8px;
+}
+.studio-print-required > .studio-source {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+}
+.studio-print-required :is(input, select) {
+  min-width: 0;
+  min-height: 42px;
+  padding-block: 6px;
+}
+.studio-print-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.label-studio .studio-print-tools .btn {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 0.875rem;
+}
+.studio-print-tools .text-button {
+  margin: 0;
+  min-height: 40px;
+}
+.studio-print-actions {
+  grid-column: 1 / -1;
+  position: sticky;
+  bottom: 8px;
+  z-index: 12;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
+}
+.studio-print-actions .btn {
+  white-space: nowrap;
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.studio-print-status {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.studio-print-source-settings {
+  display: grid;
+  gap: 10px;
+}
+.studio-print-dialog {
+  width: min(92vw, 32rem);
+}
+.studio-print-warnings {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.studio-print-warnings li + li {
+  margin-top: 0.5rem;
 }
 .studio-assortments { max-width: 72rem; min-width: 0; }
 .studio-assortments .stack { display: grid; gap: 0.8rem; min-width: 0; }
@@ -721,10 +792,6 @@
 .studio-assortments label { min-width: 0; }
 .studio-assortments select { max-width: 100%; }
 .studio-assortment-paper { max-width: 100%; overflow: auto; padding: 0.35rem; border: 1px solid var(--border); border-radius: 0.5rem; }
-.studio-print-buttons {
-  display: grid;
-  gap: 10px;
-}
 .studio-media-setup {
   min-width: 0;
   padding: 0.85rem;
@@ -768,19 +835,29 @@
   gap: 0.25rem;
 }
 .studio-print-preview {
+  --print-preview-art-height: min(35vh, 310px);
   background: var(--surface-soft);
-  padding: 30px;
+  padding: 12px;
   border-radius: 16px;
-  min-height: 600px;
+  min-width: 0;
   text-align: center;
 }
-.studio-print-preview > .eyebrow {
-  margin-bottom: 24px;
+.studio-print-preview .studio-roll-artwork {
+  gap: 4px;
+  margin: 4px 0;
+}
+.studio-print-preview .studio-roll-artwork-page {
+  max-height: var(--print-preview-art-height);
+  max-width: calc(var(--print-preview-art-height) * var(--print-preview-ratio));
+}
+.studio-print-preview .studio-sheet-preview {
+  margin-inline: auto;
+  width: min(100%, calc(var(--print-preview-art-height) * var(--print-preview-ratio)));
 }
 .studio-print-preview > p {
   font-size: max(var(--interface-text-min, 0px), 13px);
   color: var(--muted);
-  margin-top: 22px;
+  margin: 6px 0 0;
 }
 .studio-sheet-preview {
   background: white;
@@ -1000,8 +1077,7 @@
     max-width: 100%;
   }
   .studio-brand-form,
-  .studio-label-settings,
-  .studio-print-controls {
+  .studio-label-settings {
     padding: var(--card-padding);
   }
   .studio-brand-preview h2 {
@@ -1016,10 +1092,25 @@
   .studio-source {
     gap: 12px;
   }
-  .studio-print-preview {
-    padding: 20px;
-    min-height: 400px;
+}
+@media (max-width: 700px) {
+  .studio-print-layout { gap: 8px; }
+  .studio-print-controls { padding: 10px; gap: 8px; }
+  .studio-print-required { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  .studio-print-required .studio-field { gap: 4px; font-size: 0.875rem; }
+  .studio-print-preview { --print-preview-art-height: clamp(92px, 19dvh, 165px); padding: 8px; }
+  .studio-print-preview:has(.label-set-preview) { --print-preview-art-height: 90px; }
+  .studio-print-actions {
+    bottom: calc(57px + max(7px, env(safe-area-inset-bottom)));
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 5px;
+    padding: 5px;
   }
+  .label-studio .studio-print-actions .btn { font-size: 0.875rem; justify-content: center; padding-inline: 4px; }
+  .studio-print-actions .btn svg { display: none; }
+  .studio-print-actions .text-button { grid-column: 1 / -1; margin: 0; }
+  .studio-print-dialog { width: min(96vw, 32rem); }
 }
 @media print {
   .label-studio {

@@ -203,6 +203,16 @@ it('does not require content to be repeated on both sides and blocks a populated
   )
   expect(() => validateLabelRunContent(d, data, ['front'])).not.toThrow()
 })
+it('prints a paired stock run when the optional allergen-only side resolves to no declaration', () => {
+  const workspace = demoData()
+  const product = workspace.products[0]
+  product.allergenSelection = { checked: [], advisory: '' }
+  const document = pairedTemplate()
+  document.back.elements = [newElement('text', '', 'recipe.allergens')]
+  const data = resolveLabelData(workspace, { kind: 'product', id: product.id })
+  expect(data.values['recipe.allergens']).toBe('')
+  expect(() => validateLabelRunContent(document, data, ['front', 'back'])).not.toThrow()
+})
 it('renders uploaded font aliases and fails explicitly for compressed fonts without changing the design', async () => {
   const w = demoData(),
     d = labelSide(pairedTemplate(), 'front'),

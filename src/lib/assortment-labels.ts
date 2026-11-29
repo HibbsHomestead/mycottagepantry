@@ -12,7 +12,7 @@ import {
 import { productionRunLines } from './production-run'
 import { printRotations, type PrintRotation } from './label-printers'
 import { formatNetWeight, productNetWeight } from './net-weight'
-import { mergePrintIssue } from './label-sets'
+import { combinedAllergens, containsStatement } from './label-ingredient-review'
 
 export type PackedLine = {
   productId: string
@@ -238,7 +238,6 @@ export function assortmentLabel(workspace: Workspace, input: AssortmentSpec) {
           : 'Fixed basket contents must match its configured selling packages. Use an actual selection for a variable packing mix.',
       )
   }
-  const warnings: string[] = []
   const sections = spec.lines.map((line) => {
     const product = workspace.products.find(
       (item) => item.id === line.productId,
@@ -270,25 +269,6 @@ export function assortmentLabel(workspace: Workspace, input: AssortmentSpec) {
     const declaration = usesProductSource
       ? source.values['recipe.ingredients']
       : line.declaration
-    const contains = usesProductSource
-      ? source.values['recipe.allergens']
-      : line.contains
-    if (!source.nonFood && (!spec.componentId || (line.productId === spec.componentId && line.unit === 'package'))) {
-      if (!declaration)
-        warnings.push(`${name}: ingredient statement is missing.`)
-      if (usesProductSource)
-        warnings.push(
-          ...[...source.warnings, mergePrintIssue(source)].filter(Boolean)
-            .filter(
-              (warning) => !warning.startsWith('Net weight needs review:'),
-            )
-            .map((warning) => `${name}: ${warning}`),
-        )
-      else if (!line.supplierReviewed)
-        warnings.push(
-          `${name}: reviewed supplier ingredients and allergen information are missing.`,
-        )
-    }
     return {
       productId: line.productId,
       unit: line.unit,
@@ -296,28 +276,18 @@ export function assortmentLabel(workspace: Workspace, input: AssortmentSpec) {
       name,
       contents: `${line.quantity} ${line.unit === 'package' ? 'individually packaged selling unit' : 'loose item'}${line.quantity === 1 ? '' : 's'}`,
       declaration: source.nonFood ? '' : declaration,
-      contains:
-        source.nonFood || !contains
-          ? ''
-          : usesProductSource
-            ? contains
-            : `Contains: ${contains}`,
-      advisory: source.nonFood ? '' : source.values['recipe.allergenAdvisory'] || line.advisory,
-      confirmedAllergens: source.allergenReview?.status === 'confirmed' ? source.allergens : source.supplierLabelSource?.reviewed && source.supplierLabelSource.noMajorAllergens ? [] : undefined,
+      contains: source.nonFood ? '' : source.values['recipe.allergens'],
+      advisory: source.nonFood ? '' : source.values['recipe.allergenAdvisory'],
+      checkedAllergens: source.allergens,
       nonFood: Boolean(source.nonFood),
-      supplierContains:
-        !source.nonFood && product.recipeId && !source.supplierLabelSource && !source.allergenReview
-          ? source.sourceAllergenStatements?.contains || []
-          : [],
+      supplierContains: [] as string[],
       storage: source.values['product.storage'],
       sourceRevision: {
         recipeId: product.recipeId || '',
         parts: source.ingredientParts,
         allergens: source.allergens,
-        supplierStatements: source.sourceAllergenStatements,
         ingredientMode: source.ingredientMerge?.mode || 'parenthetical',
         groupSmallIngredients: source.ingredientMerge?.groupSmall || false,
-        allergenReview: source.allergenReview,
         ...(source.supplierLabelSource ? { supplierLabelSource: source.supplierLabelSource } : {}),
       },
     }
@@ -348,18 +318,9 @@ export function assortmentLabel(workspace: Workspace, input: AssortmentSpec) {
       workspace.settings[0]?.disclaimer ||
       ''
   }
-  if (!selectedComponent && layout.parentFields.includes('assortment.allergens')) {
-    const food = sections.filter((section) => !section.nonFood)
-    if (food.some((section) => !section.confirmedAllergens))
-      warnings.push('Overall Contains requires structured confirmed allergen information for each food. Review the sources or use a template with per-product declarations only.')
-    else {
-      const confirmed = [...new Set(food.flatMap((section) => section.confirmedAllergens || []))]
-      if (confirmed.length) parentData.values['assortment.allergens'] = `Contains: ${confirmed.join(', ')}`
-    }
-  }
+  const combinedContains = selectedComponent ? '' : containsStatement(combinedAllergens(sections.map((section) => section.checkedAllergens)))
   if (layout.parentFields.includes('product.netQuantity')) {
     const weight = parent ? productNetWeight(parent) : undefined
-    if (weight?.review) warnings.push(`${parent?.name}: ${weight.review}`)
     parentData.values['product.netQuantity'] = formatNetWeight(weight?.ounces)
   }
   parentData.values['batch.packedDate'] = run?.packedDate || ''
@@ -395,13 +356,16 @@ export function assortmentLabel(workspace: Workspace, input: AssortmentSpec) {
     },
     sections: selectedComponent ? [selectedComponent] : sections,
     allSections: sections,
+    combinedContains,
     fields: [
       ...new Set(
         layout.parentFields
+          .filter((field) => field !== 'assortment.allergens')
           .map((field) => parentData.values[field])
           .filter(Boolean)
           .map(String),
       ),
+      ...(combinedContains ? [`Combined allergens — ${combinedContains}`] : []),
     ],
     stock: {
       width: stock.width as number,
@@ -415,7 +379,7 @@ export function assortmentLabel(workspace: Workspace, input: AssortmentSpec) {
       rotation: spec.rotation ?? 0,
     },
     material: material ? { id: material.id, name: material.name } : null,
-    warnings: [...new Set(warnings)],
+    warnings: [] as string[],
   }
   return { spec, snapshot, limit }
 }
@@ -449,10 +413,7 @@ export function assortmentJobCurrent(workspace: Workspace, job: Item) {
     const outputSignature = (value: AssortmentSnapshot) => assortmentSignature(spec.componentId
       ? { ...value, allSections: undefined, contentsSummary: undefined }
       : value)
-    return (
-      !snapshot.warnings.length &&
-      outputSignature(snapshot) === outputSignature(job.assortmentSnapshot)
-    )
+    return outputSignature(snapshot) === outputSignature(job.assortmentSnapshot)
   } catch {
     return false
   }

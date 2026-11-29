@@ -12,7 +12,7 @@ beforeEach(() => {
   }))
 })
 
-it('makes a copy of a starter, edits dynamic elements, and exposes label checks before print', async () => {
+it('makes a copy of a starter, edits dynamic elements, and keeps secondary output settings collapsed', async () => {
   const user = userEvent.setup(),
     workspace = demoData()
   render(
@@ -43,13 +43,11 @@ it('makes a copy of a starter, edits dynamic elements, and exposes label checks 
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   expect(screen.queryByLabelText('Data binding')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Preview/Print' }))
-  expect(
-    screen.getByRole('heading', { name: 'Label Check' }),
-  ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
-  expect(
-    screen.getByRole('button', { name: 'Single PNG · 300 DPI' }),
-  ).toBeInTheDocument()
+  expect(screen.queryByLabelText('Output layout')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Print settings' }))
+  expect(screen.getByRole('combobox', { name: 'Output layout' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Download PNG' })).toBeInTheDocument()
 })
 it('shows upload formats and avoids claiming unsupported PDF/SVG upload or printer integrations', async () => {
   const user = userEvent.setup()
@@ -420,7 +418,7 @@ it('keeps source checks collapsed, deduplicated and independent of side selectio
   await user.selectOptions(screen.getByLabelText('Label format'), 'front-back')
   await user.clear(screen.getByLabelText('Label name'))
   await user.type(screen.getByLabelText('Label name'), 'Unsaved check draft')
-  const summary = screen.getAllByText(/Label check · \d+ items need attention/)[0]
+  const summary = screen.getAllByText(/Label warnings \(\d+\)/)[0]
   const panel = summary.closest('details')!
   expect(panel.open).toBe(false)
   await user.click(summary)

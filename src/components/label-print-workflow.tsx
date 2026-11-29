@@ -1,4 +1,3 @@
-import { ingredientOverflowMessage } from '@/lib/label-studio'
 import {
   labelSetPlan,
   labelSide,
@@ -15,7 +14,6 @@ import type {
   LabelDocument,
   LabelData,
   LabelSource,
-  StandardIngredientOutput,
 } from '@/lib/label-studio'
 import type { LabelFont } from '@/lib/label-font-catalog'
 import type { Item, Workspace } from '@/lib/domain'
@@ -35,14 +33,11 @@ export type LabelOutputRequest = {
   runIndex?: number
   doc: LabelDocument
   source: LabelSource
-  standardIngredientOutput?: StandardIngredientOutput
   brandId: string
   copies: number
   layout: SheetLayout
   selectedPrinter?: PrinterProfile
   printingMethod?: string
-  issues: string[]
-  reviewed: boolean
   customFonts: LabelFont[]
   /** Posts a workspace action and returns the updated workspace. */
   request: (
@@ -75,8 +70,6 @@ export function labelOutputBlocker({
   layout,
   selectedPrinter,
   printingMethod,
-  issues,
-  reviewed,
 }: Pick<
   LabelOutputRequest,
   | 'type'
@@ -85,26 +78,8 @@ export function labelOutputBlocker({
   | 'layout'
   | 'selectedPrinter'
   | 'printingMethod'
-  | 'issues'
-  | 'reviewed'
 >): string | null {
   try {
-    if (issues.some((issue) => issue.includes(ingredientOverflowMessage)))
-      throw new Error(ingredientOverflowMessage)
-    if (
-      issues.some((issue) =>
-        /Missing information: (Label main name|Label product type|font)/.test(
-          issue,
-        ),
-      )
-    )
-      throw new Error(
-        'Complete the missing product name parts or load the missing font before printing or exporting.',
-      )
-    if (issues.length && !reviewed)
-      throw new Error(
-        'Review Label Check and acknowledge the warnings before printing or exporting.',
-      )
     validateSheet(doc, layout)
     if (!Number.isInteger(copies) || copies < 1 || copies > 200)
       throw new Error('Choose 1–200 labels.')
@@ -153,7 +128,6 @@ export async function runLabelOutput(o: LabelOutputRequest) {
       {
         templateId: doc.id,
         source: o.source,
-        standardIngredientOutput: o.standardIngredientOutput,
         brandId: o.brandId,
         copies: type === 'png' ? 1 : copies,
         outputType: type === 'png' ? 'png' : 'print',
@@ -217,7 +191,6 @@ export async function runLabelOutput(o: LabelOutputRequest) {
       body: JSON.stringify({
         templateId: doc.id,
         source: o.source,
-        standardIngredientOutput: o.standardIngredientOutput,
         brandId: o.brandId,
         copies,
         layout,
@@ -310,7 +283,6 @@ async function runLabelSetOutput(o: LabelOutputRequest) {
   const payload = {
     templateId: o.doc.id,
     source: o.source,
-    standardIngredientOutput: o.standardIngredientOutput,
     brandId: o.brandId,
     copies: o.copies,
     parts: o.parts || 'both',
@@ -541,6 +513,23 @@ const number = (
   </Control>
 )
 
+export function PrintProfileField({ profiles, profile, method, onChange }: {
+  profiles: PrinterProfile[]
+  profile?: PrinterProfile
+  method: string
+  onChange: (id: string) => void
+}) {
+  return (
+    <Control label="Print profile">
+      <select value={method || profile?.id || 'browser'} onChange={(event) => onChange(event.target.value)}>
+        <option value="browser">Browser · design size</option>
+        {missingPrinterProfile(method, profile) && <option value={method} disabled>Saved profile unavailable</option>}
+        {profiles.map((entry) => <option value={entry.id} key={entry.id}>{entry.name}</option>)}
+      </select>
+    </Control>
+  )
+}
+
 /** Printer, quantity and label-sheet settings shared by every print entry point. */
 export function LabelPrintOptions({
   doc,
@@ -556,6 +545,7 @@ export function LabelPrintOptions({
   onManagePrinters,
   onSaveMedia,
   onTestMedia,
+  compactSettings = false,
 }: {
   doc: LabelDocument
   printerProfiles: PrinterProfile[]
@@ -570,11 +560,12 @@ export function LabelPrintOptions({
   onManagePrinters?: () => void
   onSaveMedia?: (profile: PrinterProfile) => Promise<void>
   onTestMedia?: (profile: PrinterProfile) => Promise<void>
+  compactSettings?: boolean
 }) {
   const missingProfile = missingPrinterProfile(printingMethod, selectedPrinter)
   return (
     <>
-      <Control label="Printer / printing method">
+      {!compactSettings && <Control label="Printer / printing method">
         <select
           value={printingMethod || selectedPrinter?.id || 'browser'}
           onChange={(e) => setPrintingMethod(e.target.value)}
@@ -591,7 +582,7 @@ export function LabelPrintOptions({
             </option>
           ))}
         </select>
-      </Control>
+      </Control>}
       {layout.mode !== 'sheet' && missingProfile && (
         <p className="warning-text" role="alert">
           {missingProfile}
@@ -612,9 +603,8 @@ export function LabelPrintOptions({
       <p className="studio-small-note">
         Select the matching paper size and actual size / 100%, not fit to
         page. Turn off browser headers and footers and any extra driver
-        rotation. Use one driver copy. The browser or driver can ignore the
-        page size, rotate or scale independently. A physical test label is
-        required before printing a run.
+        rotation. Use one driver copy. Use a test label to check that the
+        printer respects the requested page size and rotation.
       </p>
       {selectedPrinter &&
         (selectedPrinter.offsetX !== 0 ||
@@ -624,7 +614,7 @@ export function LabelPrintOptions({
             Print a test label and review alignment.
           </p>
         )}
-      {number('Number of products', copies, (v) => setCopies(v), 1, 200)}
+      {!compactSettings && number('Number of products', copies, (v) => setCopies(v), 1, 200)}
       <Control label="Output layout">
         <select
           value={layout.mode}

@@ -201,18 +201,13 @@ it('keeps printing disabled until assets are ready', () => {
   expect(p.fetcher).not.toHaveBeenCalled()
 })
 
-it('identifies missing required values and retains the print blocker after acknowledgement', async () => {
+it('shows missing values without a print blocker or acknowledgement', async () => {
   const p = setup('ok', true)
   await screen.findByAltText(`Populated label for ${p.product.name}`)
   expect(screen.getByText('Missing field values')).toBeInTheDocument()
   expect(screen.getByText('Product label main name')).toBeInTheDocument()
-  await acknowledge(p.user)
-  expect(screen.getByRole('button', { name: 'Print Label' })).toBeDisabled()
-  expect(
-    screen.getByText(
-      /Printing blocked: Complete the missing product name parts/,
-    ),
-  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Print Label' })).toBeEnabled()
+  expect(screen.queryByText(/Printing blocked|I reviewed these warnings/i)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Edit Label' })).toBeEnabled()
   expect(p.fetcher).not.toHaveBeenCalled()
 })

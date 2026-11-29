@@ -69,7 +69,6 @@ import {
   type Item,
   type Workspace,
 } from '@/lib/domain'
-import { ComponentWeightFields } from './label-ingredient-review'
 import {
   affectedRecipes,
   compareOffer,
@@ -157,9 +156,7 @@ export function IngredientDetail({
   onWorkspace,
   initialEditing = false,
   initialReviewSection,
-  openComponentWeights = false,
 }: {
-  openComponentWeights?: boolean
   initialReviewSection?: InventoryReviewReason
   isOwner?: boolean
   initialEditing?: boolean
@@ -212,7 +209,6 @@ export function IngredientDetail({
     ) {
       edit()
       if (initialReviewSection === 'conversion') setEditTab('conversions')
-      if (openComponentWeights) setEditTab('allergens')
     } else setEditing(false)
     setCalculationOpen(false)
     setDetailTab('inventory')
@@ -243,10 +239,6 @@ export function IngredientDetail({
       }
     }
   }, [editing, offerEdit, editTab, error])
-  useLayoutEffect(() => {
-    if (editing && editTab === 'allergens' && openComponentWeights)
-      contentRef.current?.querySelector<HTMLElement>('[data-label-component-weights]')?.focus()
-  }, [editing, editTab, openComponentWeights])
   useLayoutEffect(() => {
     if (!discard) return
     if (contentRef.current) contentRef.current.scrollTop = 0
@@ -1386,7 +1378,7 @@ export function IngredientDetail({
                                 }
                               />
                             </Field>
-                            <ComponentWeightFields draft={draft} change={change} open={openComponentWeights} />
+                            <p className="muted">Enter the subingredients in the order shown on the package. Keep parentheses and any “2% or less” wording. No percentages need to be calculated.</p>
                             <Field label="Source Contains statement">
                               <textarea
                                 value={draft.sourceContains || ''}

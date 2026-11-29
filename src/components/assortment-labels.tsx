@@ -21,7 +21,7 @@ import {
 } from '@/lib/domain'
 import { productionRunLines } from '@/lib/production-run'
 import { supplierLabelSource } from '@/lib/supplier-label-source'
-import { LabelMergeReview, LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
 import { printPlacement, printRotations, type PrintRotation } from '@/lib/label-printers'
 import './assortment-labels.css'
 
@@ -62,20 +62,17 @@ export function AssortmentLabels({
   canManage,
   save,
   onReviewAllergens,
-  onOpenSource,
 }: {
   workspace: Workspace
   context?: Context
   canManage: boolean
   save: (data: Record<string, unknown>) => Promise<unknown>
   onReviewAllergens?: ReviewMutation
-  onOpenSource?: (kind: string, item?: Item) => void
 }) {
   const [spec, setSpec] = useState(() => initialSpec(workspace, context))
   const [initialPreview, setPreview] = useState<ReturnType<typeof assortmentLabel>>()
   const [previewVersion, setPreviewVersion] = useState(0)
   const [fitResult, setFit] = useState<{ signature: string; fits: boolean }>()
-  const [reviewedSignature, setReviewed] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [counts, setCounts] = useState<Record<string, number>>({})
@@ -120,12 +117,10 @@ export function AssortmentLabels({
   const preview = freshPreview || initialPreview
   const signature = preview ? assortmentSignature(preview.snapshot) : ''
   const fit = fitResult?.signature === signature ? fitResult.fits : undefined
-  const reviewed = Boolean(signature && signature === reviewedSignature)
   function change(patch: Partial<AssortmentSpec>) {
     setSpec((value) => ({ ...value, ...patch }))
     setPreview(undefined)
     setFit(undefined)
-    setReviewed('')
     setNotice('')
   }
   function changeLine(index: number, patch: Partial<PackedLine>) {
@@ -141,14 +136,13 @@ export function AssortmentLabels({
     try {
       await save(data)
       setNotice(success)
-      if (data.op === 'approve') setRevises(undefined)
     } catch (error) {
       setNotice((error as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  async function print(job: Item, copies: number) {
+  async function print(job: Item, copies: number, approval?: Record<string, unknown>) {
     const popup = window.open('', '_blank')
     if (!popup) {
       setNotice('Allow the print window to open, then try again.')
@@ -158,7 +152,8 @@ export function AssortmentLabels({
     setBusy(true)
     setNotice('')
     try {
-      await save({ op: 'check-print', jobId: job.id, copies })
+      await save(approval || { op: 'check-print', jobId: job.id, copies })
+      if (approval) setRevises(undefined)
       popup.document.open()
       popup.document.write(
         assortmentPrintHtml(
@@ -168,10 +163,6 @@ export function AssortmentLabels({
         ),
       )
       popup.document.close()
-      if (!assortmentPrintFits(popup.document))
-        throw new Error(
-          'This content overflows the stock. Review a larger stock size before printing.',
-        )
       popup.focus()
       popup.print()
       setNotice(
@@ -469,47 +460,9 @@ export function AssortmentLabels({
                         }
                       />
                     </label>
-                    <label className="field">
-                      Reviewed intentional allergens (optional text)
-                      <input
-                        value={line.contains || ''}
-                        onChange={(event) =>
-                          changeLine(index, {
-                            contains: event.target.value,
-                            supplierReviewed: false,
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={line.supplierReviewed || false}
-                        onChange={(event) =>
-                          changeLine(index, {
-                            supplierReviewed: event.target.checked,
-                          })
-                        }
-                      />{' '}
-                      Supplier ingredients and allergen information reviewed
-                    </label>
                   </>
                 )}
               {supplier && <p>Manufacturer wording comes from the product’s Ingredients &amp; allergens section.</p>}
-              {product && !supplier && (
-                <label className="field">
-                  Reviewed cross-contact advisory (optional)
-                  <input
-                    value={line.advisory || ''}
-                    onChange={(event) =>
-                      changeLine(index, {
-                        advisory: event.target.value,
-                        supplierReviewed: false,
-                      })
-                    }
-                  />
-                </label>
-              )}
             </div>
             <button
               className="text-button"
@@ -577,7 +530,6 @@ export function AssortmentLabels({
           onClick={() => {
             setNotice('')
             setFit(undefined)
-            setReviewed('')
             try {
               setPreview(assortmentLabel(workspace, spec))
               setPreviewVersion((version) => version + 1)
@@ -641,57 +593,28 @@ export function AssortmentLabels({
               Content overflows this stock. Choose a larger label or another reviewed template. Text is not shortened or shrunk below the configured minimum.
             </p>
           )}
-          {preview.snapshot.warnings.length > 0 && (
-            <div role="alert">
-              <strong>Label information needs review</strong>
-              <ul>
-                {preview.snapshot.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </div>
-          )}
           {[...new Set(preview.snapshot.sections.map(({ productId }) => productId))].map((id) => (
-            <div key={id}>
-              <LabelMergeReview workspace={workspace} source={{ kind: 'product', id }} mutate={canManage ? onReviewAllergens : undefined} onOpenSource={canManage ? onOpenSource : undefined} />
-              <LabelSourceAllergenReview workspace={workspace} source={{ kind: 'product', id }} mutate={canManage ? onReviewAllergens : undefined} onOpenSource={onOpenSource} />
-            </div>
+            <LabelSourceAllergenReview key={id} workspace={workspace} source={{ kind: 'product', id }} mutate={canManage ? onReviewAllergens : undefined} showHint={false} />
           ))}
+          {!spec.componentId && <p><strong>Combined allergens</strong> — {preview.snapshot.combinedContains || 'None declared'}</p>}
           {canManage && (
             <div className="button-row">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={reviewed}
-                  onChange={(event) => setReviewed(event.target.checked ? signature : '')}
-                />{' '}
-                I reviewed the actual contents, source information, layout, and
-                applicable packaging requirements.
-              </label>
               <button
                 type="button"
                 className="btn"
                 disabled={
                   busy ||
-                  !freshPreview ||
-                  fit !== true ||
-                  !reviewed ||
-                  !!preview.snapshot.warnings.length
+                  !freshPreview
                 }
                 onClick={() =>
-                  void submit(
-                    {
-                      op: 'approve',
-                      spec,
-                      reviewed,
-                      revises,
-                      signature,
-                    },
-                    'New label job approved. Earlier snapshots are unchanged.',
+                  void print(
+                    { id: '', name: spec.name, assortmentSnapshot: preview.snapshot, assortmentSpec: spec },
+                    spec.copies,
+                    { op: 'approve', spec, revises, signature },
                   )
                 }
               >
-                Approve label job
+                Print labels
               </button>
             </div>
           )}

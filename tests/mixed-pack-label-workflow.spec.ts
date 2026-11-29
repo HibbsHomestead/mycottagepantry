@@ -257,7 +257,7 @@ for (const width of [1440, 390]) {
     const buildPreview = page.getByRole('button', {
       name: 'Build actual-size preview',
     })
-    const approve = page.getByRole('button', { name: 'Approve label job' })
+    const printLabels = page.getByRole('button', { name: 'Print labels', exact: true })
     const preview = page.frameLocator(
       'iframe[title="Actual-size assortment label"]',
     )
@@ -275,11 +275,11 @@ for (const width of [1440, 390]) {
     await expect(blue).toContainText(
       'blueberry fruit (blueberries, cane sugar)',
     )
-    await expect(blue).toContainText('CONTAINS: WHEAT')
+    await expect(blue).toContainText('Contains: Wheat')
     await expect(cranberry).toContainText(
       'cranberry fruit (cranberries, cane sugar)',
     )
-    await expect(cranberry).toContainText('CONTAINS: WHEAT, MILK')
+    await expect(cranberry).toContainText('Contains: Milk, Wheat')
     await expect(
       preview.getByText('Fixture Bakery', { exact: true }),
     ).toBeVisible()
@@ -287,18 +287,14 @@ for (const width of [1440, 390]) {
     await preview
       .locator('article')
       .screenshot({ path: testInfo.outputPath('studio-rotated-preview.png') })
-    await page
-      .getByLabel('I reviewed the actual contents', { exact: false })
-      .check()
-    await approve.click()
-    const job = workspace.label_print_jobs!.at(-1)!
-    const original = structuredClone(job.assortmentSnapshot)
+    const popupPromise = page.waitForEvent('popup')
+    await printLabels.click()
+    const popup = await popupPromise
     await expect(
       page.getByText('10 approved · 0 printed', { exact: false }),
     ).toBeVisible()
-    const popupPromise = page.waitForEvent('popup')
-    await page.getByRole('button', { name: 'Print approved copies' }).click()
-    const popup = await popupPromise
+    const job = workspace.label_print_jobs!.at(-1)!
+    const original = structuredClone(job.assortmentSnapshot)
     await expect(popup.locator('article')).toHaveCount(10)
     await popup.emulateMedia({ media: 'print' })
     const pdfBuffer = await popup.pdf({
@@ -329,8 +325,8 @@ for (const width of [1440, 390]) {
       expect(content).toContain(
         'Ingredients: Muffin flour, cranberry fruit (cranberries, cane sugar)',
       )
-      expect(content).toContain('CONTAINS: WHEAT, MILK')
-      expect(content.match(/CONTAINS: WHEAT/g)).toHaveLength(2)
+      expect(content).toContain('Contains: Wheat')
+      expect(content.match(/Contains: Milk, Wheat/g)).toHaveLength(2)
       expect(content).toContain(
         'Fixture Bakery 100 Example Lane · Fixture address',
       )
@@ -425,26 +421,11 @@ for (const width of [1440, 390]) {
         '2 Blueberry muffins · 2 Cranberry muffins · 2 Lemon muffins',
       ),
     ).toBeVisible()
-    await expect(
-      page
-        .getByRole('alert')
-        .filter({ hasText: /Cranberry muffins:.*verify allergens/ }),
-    ).toBeVisible()
-    await expect(approve).toBeDisabled()
-    ingredients[2].reviewed = true
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(
-      page.getByText('Source information changed. Build a fresh preview.'),
-    ).toBeVisible()
-    await buildPreview.click()
-    await page
-      .getByLabel('I reviewed the actual contents', { exact: false })
-      .check()
-    await expect(approve).toBeEnabled()
+    await expect(printLabels).toBeEnabled()
     await page.getByLabel('Contents type').selectOption('variable')
     await page.getByLabel('Product / flavor').nth(2).selectOption('chocolate')
     await expect(
-      page.getByRole('button', { name: 'Approve label job' }),
+      printLabels,
     ).toHaveCount(0)
     await buildPreview.click()
     await expect(
@@ -455,15 +436,12 @@ for (const width of [1440, 390]) {
     await expect(
       preview.getByText(/Ingredients: Chocolate blend/),
     ).toBeVisible()
-    await expect(approve).toBeDisabled()
+    await expect(printLabels).toBeEnabled()
     await page.getByLabel('Label stock size').selectOption('small-stock')
     await buildPreview.click()
     await expect(
       page.getByRole('alert').filter({ hasText: 'Content overflows' }),
     ).toBeVisible()
-    await page
-      .getByLabel('I reviewed the actual contents', { exact: false })
-      .check()
-    await expect(approve).toBeDisabled()
+    await expect(printLabels).toBeDisabled()
   })
 }

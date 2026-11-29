@@ -431,7 +431,7 @@ it('reopens independent page backgrounds and preserves them in duplicates and pr
   expect(job.documentSnapshot.back.background).toBe('#b8dfef')
 })
 
-it('rejects unsaved checkpoints and product changes without manual review, then resolves the new saved source', async () => {
+it('rejects unsaved checkpoints but saves and prints a new source without manual review', async () => {
   const document = label()
   expect(
     (
@@ -445,10 +445,6 @@ it('rejects unsaved checkpoints and product changes without manual review, then 
   ).toBe(400)
   document.source = { kind: 'product', id: 'label-product-b' }
   document.productId = 'label-product-b'
-  const blocked = await request('labelSave', { document, expectedRevision: 0 })
-  expect(blocked.status).toBe(400)
-  expect(blocked.error).toMatch(/manually entered/)
-  document.manualTextReviewedFor = sourceKey(document.source)
   expect(
     (await request('labelSave', { document, expectedRevision: 0 })).status,
   ).toBe(200)

@@ -80,22 +80,20 @@ it('keeps one, two, and three flavor declarations separate, including subingredi
     if (size > 1)
       expect(snapshot.sections[1]).toMatchObject({
         declaration:
-          'Ingredients: Chocolate blend (cocoa, chips (sugar, milk))',
-        contains: 'CONTAINS: MILK',
+          'Ingredients: cocoa, chips (sugar, milk)',
+        contains: 'Contains: Milk',
         advisory: '',
       })
   }
   flavors[1].ingredient.reviewed = false
   const result = assortmentLabel(workspace, spec)
-  expect(result.snapshot.warnings.join(' ')).toMatch(
-    /Chocolate muffins:.*verify allergens/,
-  )
+  expect(result.snapshot.warnings).toEqual([])
   expect(() =>
     assortmentLabel(workspace, { ...spec, expectedLoose: 4 }),
   ).toThrow(/intended/)
 })
 
-it('approves an isolated component before the outer label, even when another flavor is blocked', async () => {
+it('prints the outer and component declarations when another flavor lacks merge weights', async () => {
   const { workspace, spec, flavors, basket } = assortmentFixture()
   Object.assign(flavors[0], { labelIngredientMode: 'merged', allergenReview: undefined })
   const packages = {
@@ -104,10 +102,8 @@ it('approves an isolated component before the outer label, even when another fla
     lines: spec.lines.slice(0, 2).map((line) => ({ ...line, unit: 'package' as const })),
   }
   const outer = assortmentLabel(workspace, packages).snapshot
-  expect(outer.warnings).toEqual(expect.arrayContaining([
-    expect.stringContaining('Blueberry muffins: Merged ingredient order is unconfirmed'),
-    expect.stringContaining('Blueberry muffins: Allergen information not confirmed'),
-  ]))
+  expect(outer.warnings).toEqual([])
+  expect(outer.combinedContains).toBe('Contains: Milk, Wheat')
   const individualSpec = { ...packages, componentId: flavors[1].id }
   const individual = assortmentLabel(workspace, individualSpec).snapshot
   expect(individual.warnings).toEqual([])
@@ -122,6 +118,7 @@ it('approves an isolated component before the outer label, even when another fla
 
 it('uses the fixed basket’s whole selling packages and keeps reviewed supplier allergens separate from cross-contact', () => {
   const { workspace, spec, basket } = assortmentFixture()
+  workspace.products.find((product) => product.id === 'tea')!.allergenSelection = { checked: ['Milk'], advisory: 'May contain soy.' }
   const selection = {
     ...spec,
     productId: basket.id,

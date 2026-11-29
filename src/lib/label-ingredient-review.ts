@@ -11,6 +11,26 @@ export const majorAllergens = [
 ] as const
 
 export type MajorAllergen = (typeof majorAllergens)[number]
+export type AllergenSelection = { checked: MajorAllergen[]; advisory: string }
+
+export function validateAllergenSelection(input: unknown): AllergenSelection {
+  const { checked, advisory } = (input || {}) as Partial<AllergenSelection>
+  if (!Array.isArray(checked) || checked.length > majorAllergens.length ||
+      checked.some((name) => !majorAllergens.includes(name)) ||
+      new Set(checked).size !== checked.length)
+    throw new Error('Choose from the nine major allergens.')
+  if (typeof advisory !== 'string' || advisory.length > 500)
+    throw new Error('Cross-contact advisory allows up to 500 characters.')
+  return { checked: majorAllergens.filter((name) => checked.includes(name)), advisory: advisory.trim() }
+}
+
+export function combinedAllergens(selections: readonly string[][]) {
+  return majorAllergens.filter((name) => selections.some((selection) => selection.includes(name)))
+}
+
+export function containsStatement(checked: readonly string[]) {
+  return checked.length ? `Contains: ${checked.join(', ')}` : ''
+}
 export type AllergenDecision = {
   status: 'present' | 'absent' | 'review' | 'unknown'
   reason?: string
@@ -96,6 +116,7 @@ const defaultAliases: Record<MajorAllergen, string[]> = {
     'lobster',
     'crayfish',
     'crustacean',
+    'crustacean shellfish',
   ],
   'Tree nuts': [
     'almond',
@@ -132,12 +153,15 @@ export function allergenEvidence(
   const results: AllergenEvidence[] = []
   for (const allergen of majorAllergens) {
     const names = [...defaultAliases[allergen], ...(aliases[allergen] || [])]
+    const source = allergen === 'Milk'
+      ? padded.replace(/\b(?:peanut|almond|cashew|nut|cocoa|cacao|sunflower seed|apple) butter\b|\b(?:coconut|oat|almond|soy) (?:milk|cream)\b/g, ' ')
+      : padded
     if (
       names.some((entry) => {
         const name = normalize(entry)
         return (
           name &&
-          (padded.includes(` ${name} `) || padded.includes(` ${name}s `))
+          (source.includes(` ${name} `) || source.includes(` ${name}s `))
         )
       })
     )

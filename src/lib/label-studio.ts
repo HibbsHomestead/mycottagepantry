@@ -3,10 +3,10 @@ import type { LabelLayout } from './label-sets'
 import { libraryArtwork, withLibraryArtwork } from './artwork-library'
 import type { LabelFont } from './label-font-catalog'
 import { labelFontMetrics } from './label-font-metrics'
-import { ingredientStatementRuns } from './label-ingredient-statement'
+import { expandIngredientStatement, ingredientStatementRuns, supplierIngredientEntries } from './label-ingredient-statement'
 import {
-  allergenEvidence, componentSources, componentWeightSource, majorAllergens, mergeWeightedIngredients,
-  weightedComponents, type AllergenDecisions, type AllergenEvidence,
+  allergenEvidence, componentSources, componentWeightSource, containsStatement, majorAllergens,
+  type AllergenDecisions, type AllergenEvidence, type AllergenSelection,
   type WeightedIngredient,
 } from './label-ingredient-review'
 import {
@@ -491,6 +491,7 @@ export function validateStandardIngredientOutput(value: unknown): StandardIngred
 }
 
 export type LabelData = {
+  allergenSelection?: AllergenSelection & { evidence: AllergenEvidence[] }
   ingredientMerge?: IngredientMergeOptions & {
     compounds: { id: string; name: string; issue?: string }[]
     groupSmall: boolean
@@ -540,7 +541,6 @@ export function resolveLabelData(
     },
     values: Record<string, string> = {},
     warnings: string[] = [],
-    known = new Set<string>(),
     sourceContains = new Set<string>(),
     sourceAdvisories = new Set<string>(),
     statementOverrides = new Map<string, { id: string; name: string }>(),
@@ -559,17 +559,14 @@ export function resolveLabelData(
   const recipe = w.recipes.find(
     (r) => r.id === (batch?.recipeId || product?.recipeId),
   )
-  const weighted: WeightedIngredient[] = []
-  const mergeIssues = new Set<string>()
+  const occurrences: (LabelData['ingredientParts'][number] & { expand: boolean })[] = []
   const compounds = new Map<string, NonNullable<LabelData['ingredientMerge']>['compounds'][number]>()
   const evidence: AllergenEvidence[] = []
   const declaredAllergenSources = new Set<string>()
   const allergenSource: Record<string, string> = {}
   const override = designMerge && designMerge.productId === product?.id ? designMerge : undefined
-  const mergeMode = !standardOutput?.all && (override?.mode || product?.labelIngredientMode) === 'merged' ? 'merged' : 'parenthetical'
-  const mergeOn = mergeMode === 'merged'
-  const groupSmall = product?.labelGroupSmallIngredients === true
-  const standardIds = [...new Set<string>([...(override?.standardIds ?? product?.labelStandardIngredientIds ?? []), ...(standardOutput?.ingredientIds || [])])]
+  const mergePreference = standardOutput?.all ? 'parenthetical' : override?.mode || product?.labelIngredientMode
+  const standardIds = standardOutput?.ingredientIds || []
   const aliases = product?.allergenAliases || {}
   const root = [...new Set([product?.name, recipe?.name, ingredient?.name].filter((name): name is string => Boolean(name)))]
   const visits = new Map<string, number>()
@@ -661,7 +658,6 @@ export function resolveLabelData(
   if (batch?.netQuantity) values['product.netQuantity'] = batch.netQuantity
   const sourceRecords: NonNullable<LabelData['sourceRecords']> = {}
   function ingredientWarning(i: Item, message: string) {
-    if (mergeOn && /missing information|missing or cyclic|not edible|unavailable or invalid/i.test(message)) mergeIssues.add(message)
     const text = `${message} [${i.id}]`
     warnings.push(text)
     sourceRecords[text] = { kind: 'ingredient', id: i.id }
@@ -697,11 +693,13 @@ export function resolveLabelData(
     visits.set(key, occurrence)
     allergenSource[`${key} (${occurrence})`] = JSON.stringify([names.join(' → '), i.name, statementName, subingredients, i.allergens, i.sourceContains, i.sourceMayContain, i.reviewed, i.requiresSubingredients, i.compoundRecipeId, componentWeightSource(i), q, u, ...(i.allergenSourceRevision ? [i.allergenSourceRevision] : [])])
     scan(names, statementName)
+    if (i.name && i.name !== statementName) scan([...parents, i.name], i.name)
     const declared = allergenEvidence(names, (i.allergens || []).join(', '))
     evidence.push(...declared.map((entry) => i.reviewed && entry.allergen ? { ...entry, sourceDeclaration: true } : entry))
     const supplierContainsText = String(i.sourceContains || '')
-    const supplierEvidence = allergenEvidence(names, supplierContainsText)
-    const affirmative = i.reviewed && !/\b(?:no|not|without|free|may|traces?)\b/i.test(supplierContainsText)
+    const affirmativeText = !/\b(?:no|not|without|free|may|traces?)\b/i.test(supplierContainsText)
+    const supplierEvidence = affirmativeText ? allergenEvidence(names, supplierContainsText) : []
+    const affirmative = i.reviewed && affirmativeText
     evidence.push(...supplierEvidence.map((entry) => affirmative && entry.allergen ? { ...entry, sourceDeclaration: true } : entry))
     if ((i.reviewed && declared.some((entry) => entry.allergen)) || (affirmative && supplierEvidence.some((entry) => entry.allergen))) declaredAllergenSources.add(i.id)
     const scanNodes = (rows: NonNullable<typeof nodes>, prefix: string[]) => {
@@ -712,17 +710,13 @@ export function resolveLabelData(
       }
     }
     if (nodes) scanNodes(nodes, names)
-    else if (subingredients) {
-      scan([...names, subingredients], subingredients)
-      evidence.push({ path: names, confidence: 'needs review' })
-    }
+    else for (const entry of supplierIngredientEntries(subingredients)) scan([...names, entry], entry)
     const purchasedMix = !i.compoundRecipeId && /\b(?:mix(?:es)?|blends?)\b/i.test(`${i.name} ${statementName}`)
     const naturalFlavor = !i.compoundRecipeId && /\bnatural flavou?r(?:s|ing)?\b/i.test(`${i.name} ${statementName} ${subingredients}`)
     const missingComponents = !subingredients && (i.requiresSubingredients || purchasedMix)
     if (missingComponents || (!i.reviewed && (purchasedMix || naturalFlavor || i.requiresSubingredients || i.allergens?.length || supplierContainsText.trim()))) incomplete(names)
     if (!i.compoundRecipeId && statementName !== String(i.name || '').trim())
       statementOverrides.set(i.id, { id: i.id, name: i.name })
-    for (const a of i.allergens || []) known.add(a)
     if (i.reviewed && String(i.sourceContains || '').trim()) sourceContains.add(String(i.sourceContains).trim())
     if (i.reviewed && String(i.sourceMayContain || '').trim()) sourceAdvisories.add(String(i.sourceMayContain).trim())
     const hasOwnDeclaration = !!(
@@ -750,7 +744,6 @@ export function resolveLabelData(
         )
     }
     if (i.compoundRecipeId) {
-      if (mergeOn && subingredients) mergeIssues.add(`${i.name}: supplier subingredients are also recorded on this prepared ingredient; reconcile them with its recipe before merging.`)
       const prep = w.recipes.find((r) => r.id === i.compoundRecipeId)
       if (!prep || path.includes(prep.id)) {
         ingredientWarning(
@@ -771,7 +764,6 @@ export function resolveLabelData(
           i,
           `Needs review: verified weight conversion for ${i.name} is missing.`,
         )
-        if (mergeOn) mergeIssues.add(`${i.name}: verified prep quantity or conversion is missing.`)
         scale = NaN
       }
       let prepLines: ReturnType<typeof effectiveRecipeLines>
@@ -785,7 +777,6 @@ export function resolveLabelData(
         )
         return
       }
-      const firstChild = weighted.length
       for (const line of prepLines) {
         const child = w.ingredients.find((entry) => entry.id === line.ingredientId)
         if (child)
@@ -798,20 +789,6 @@ export function resolveLabelData(
             i,
             `Missing information: a compound ingredient in ${prep.name} is unavailable.`,
           )
-        }
-      }
-      if (weighted.length > firstChild) {
-        try {
-          const used = convert(q, u, 'g', i.conversions)
-          const total = weighted.slice(firstChild).reduce((sum, part) => sum + part.weight, 0)
-          if (!Number.isFinite(used) || used <= 0 || !total) throw new Error('Invalid prep weight')
-          const factor = used / total
-          for (const part of weighted.slice(firstChild)) {
-            part.weight *= factor
-            part.contributions = part.contributions.map(({ path, grams }) => ({ path, grams: grams * factor }))
-          }
-        } catch {
-          mergeIssues.add(`${i.name}: verified weight of the prepared ingredient is missing.`)
         }
       }
       return
@@ -828,24 +805,14 @@ export function resolveLabelData(
         `Needs review: verified weight conversion for ${i.name} is missing.`,
       )
     }
-    const compound = subingredients ? { id: i.id, name: i.name, issue: undefined as string | undefined } : undefined
-    if (compound) compounds.set(i.id, compounds.get(i.id) || compound)
-    if (mergeOn && subingredients && !standardIds.includes(i.id)) {
-      const savedWeights = i.labelComponentWeights
-      let issue = !nodes ? 'The supplier component list could not be split reliably.'
-        : !savedWeights ? 'Supplier component percentages are missing.'
-          : 'Saved percentages are for a different supplier declaration.'
-      const expanded = weight !== null && nodes && savedWeights && (savedWeights.sourceRef || '') === componentWeightSource(i) && weightedComponents(nodes, savedWeights, subingredients, weight, names, (message) => { issue = message })
-      if (expanded) weighted.push(...expanded)
-      else if (weight !== null && compound) {
-        compounds.set(i.id, { ...compound, issue })
-        mergeIssues.add(`${i.name}: ${issue}`)
-      }
-    } else if (mergeOn && weight !== null && statementName && (!i.requiresSubingredients || subingredients)) {
-      const name = subingredients ? `${statementName} (${subingredients})` : statementName
-      weighted.push({ name, weight, contributions: [{ path: names, grams: weight }] })
-    }
-    if (mergeOn && weight === null) mergeIssues.add(`${i.name}: verified weight in grams is missing.`)
+    if (subingredients) compounds.set(i.id, { id: i.id, name: i.name })
+    occurrences.push({
+      name: statementName,
+      subingredients,
+      weight,
+      expand: Boolean(subingredients && !standardIds.includes(i.id) &&
+        (mergePreference === 'merged' || (!mergePreference && purchasedMix))),
+    })
     const existing = parts.find(
       (p) =>
         p.name === statementName &&
@@ -875,7 +842,6 @@ export function resolveLabelData(
       return effectiveRecipeLines(recipe, w.recipes)
     } catch {
       warnings.push(`Needs review: the base recipe for ${recipe.name} is unavailable or invalid.`)
-      if (mergeOn) mergeIssues.add('The recipe base could not be expanded.')
       incomplete(root)
       return []
     }
@@ -902,16 +868,14 @@ export function resolveLabelData(
     (product?.workflow === 'resale' && classification === 'non_food')
   if (!nonFood && recipe && !lines.length) {
     incomplete(root)
-    if (mergeOn) mergeIssues.add('The source recipe has no available ingredient lines.')
   }
   if (nonFood) values['business.disclaimer'] = product?.disclaimer || ''
   if (nonFood) {
     /* Craft materials never become food ingredient statements. */
   } else if (supplier && !batch) {
-    if (!supplier.reviewed)
-      warnings.push('Needs review: verify the manufacturer ingredient and allergen statement.')
-    if (!supplier.contains && !supplier.noMajorAllergens)
-      warnings.push('Allergen information not confirmed by the manufacturer statement.')
+    scan([...root, 'Manufacturer ingredients'], supplier.declaration)
+    if (!supplier.noMajorAllergens && !/\b(?:no|not|without|free|may|traces?)\b/i.test(supplier.contains))
+      scan([...root, 'Manufacturer Contains statement'], supplier.contains)
     if (supplier.reviewed && supplier.advisory)
       sourceAdvisories.add(supplier.advisory)
   } else if (!recipe && product?.workflow === 'resale') {
@@ -931,7 +895,6 @@ export function resolveLabelData(
           root,
         )
       else {
-        if (mergeOn) mergeIssues.add(`Ingredient ${l.ingredientId} is missing.`)
         incomplete([...root, l.ingredientId])
         warnings.push(
           `Missing information: recipe ingredient ${l.ingredientId} is unavailable in ${recipe?.name || 'the selected recipe'}.`,
@@ -952,31 +915,16 @@ export function resolveLabelData(
         )
         .join(', ')
     : ''
-  const merged = mergeOn ? mergeWeightedIngredients(weighted, groupSmall) : undefined
+  const mergeOn = occurrences.some((part) => part.expand)
+  const expanded = mergeOn ? expandIngredientStatement(occurrences, weightsVerified) : ''
   const ingredientMerge: LabelData['ingredientMerge'] = !nonFood && product && recipe && !supplier ? {
-    mode: mergeMode, standardIds, compounds: [...compounds.values()], groupSmall, parenthetical: values['recipe.ingredients'],
-    merged: mergeIssues.size ? '' : merged?.text || '',
-    issues: [...mergeIssues], parts: merged?.parts || [],
+    mode: mergePreference || (mergeOn ? 'merged' : 'parenthetical'), standardIds, compounds: [...compounds.values()], groupSmall: false, parenthetical: values['recipe.ingredients'],
+    merged: expanded ? `Ingredients: ${expanded}` : '',
+    issues: [], parts: [],
   } : undefined
-  if (ingredientMerge?.merged) values['recipe.ingredients'] = ingredientMerge.merged
-  values['recipe.allergens'] = known.size
-    ? 'CONTAINS: ' + [...known].map((a) => a.toUpperCase()).join(', ')
-    : ''
-  if (!nonFood && supplier && !batch) {
-    values['recipe.ingredients'] = supplier.declaration
-    values['recipe.allergens'] = supplier.reviewed && supplier.contains
-      ? /^contains\s*:/i.test(supplier.contains)
-        ? supplier.contains
-        : `Contains: ${supplier.contains}`
-      : ''
-    values['recipe.allergenAdvisory'] = supplier.reviewed ? supplier.advisory : ''
-  }
+  if (expanded) values['recipe.ingredients'] = `Ingredients: ${expanded}`
+  if (!nonFood && supplier && !batch) values['recipe.ingredients'] = supplier.declaration
   let allergenReview: LabelData['allergenReview']
-  let resolvedAllergens = [...known]
-  if (ingredient && !ingredient.reviewed) {
-    resolvedAllergens = []
-    values['recipe.allergens'] = ''
-  }
   if (!nonFood && (product || batch) && recipe && !supplier) {
     const saved = product?.allergenReview
     allergenSource.recipe = JSON.stringify([recipe.name, recipe.id, recipe.baseRecipeId, product?.recipeId, aliases])
@@ -994,19 +942,26 @@ export function resolveLabelData(
       evidence: [...new Map(evidence.map((entry) => [JSON.stringify(entry), entry])).values()],
       changed: saved ? [...new Set(changed)] : [], decisions,
     }
-    if (!confirmed) warnings.push(allergenReview.status === 'changed' ? 'Allergen information not confirmed: source changes need re-review.' : `Allergen information not confirmed: ${product ? 'review all nine major allergens.' : 'select a linked product with a reviewed source.'}`)
-    const order = [...known].map((name) => name.toLowerCase())
-    const position = (name: string) => order.includes(name.toLowerCase()) ? order.indexOf(name.toLowerCase()) : order.length
-    const declarationOrder = [...majorAllergens].sort((first, second) => position(first) - position(second))
-    resolvedAllergens = confirmed ? declarationOrder.flatMap((name) => decisions[name]?.status === 'present' ? [decisions[name]?.name || name] : []) : []
-    values['recipe.allergens'] = resolvedAllergens.length ? `CONTAINS: ${resolvedAllergens.map((name) => name.toUpperCase()).join(', ')}` : ''
-    values['recipe.allergenAdvisory'] = confirmed ? saved.advisory || '' : ''
   }
+  const allergenSelection = !nonFood && (product || batch || ingredient) ? (() => {
+    const saved = product?.allergenSelection as AllergenSelection | undefined
+    const legacy = product?.allergenReview
+    const suggestions = [...new Map(evidence.filter((entry) => entry.allergen).map((entry) => [JSON.stringify([entry.allergen, entry.path]), entry])).values()]
+    const checked = majorAllergens.filter((name) => saved
+      ? saved.checked.includes(name)
+      : legacy?.decisions?.[name]?.status === 'present' ||
+        (legacy?.decisions?.[name]?.status !== 'absent' && suggestions.some((entry) => entry.allergen === name)))
+    return { checked, evidence: suggestions, advisory: saved?.advisory ?? (legacy?.advisory || [...sourceAdvisories].join(' ')) }
+  })() : undefined
+  const resolvedAllergens = allergenSelection?.checked || []
+  values['recipe.allergens'] = containsStatement(resolvedAllergens)
+  values['recipe.allergenAdvisory'] = allergenSelection?.advisory || ''
   return {
     values,
     nonFood,
     ...(ingredientMerge ? { ingredientMerge } : {}),
     ...(allergenReview ? { allergenReview } : {}),
+    ...(allergenSelection ? { allergenSelection } : {}),
     ...(allergenReview?.status !== 'confirmed' && declaredAllergenSources.size ? { declaredAllergenSourceIds: [...declaredAllergenSources] } : {}),
     ...(!nonFood && supplier && !batch ? { supplierLabelSource: supplier } : {}),
     ...(statementOverrides.size ? { ingredientStatementOverrides: [...statementOverrides.values()] } : {}),

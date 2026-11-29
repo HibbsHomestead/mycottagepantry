@@ -101,13 +101,6 @@ export function validateSavedLabelContext(
     throw new Error('This product does not use the selected batch recipe.')
   if (document.brandId && !w.brand_kits.some((b) => b.id === document.brandId))
     throw new Error('Choose a brand from this business.')
-  if (
-    manualLabelFields(document).length &&
-    document.manualTextReviewedFor !== sourceKey(source)
-  )
-    throw new Error(
-      'Review manually entered text for the selected product before saving or printing.',
-    )
   const print = document.printSettings
   if (print) {
     if (
@@ -143,9 +136,4 @@ export function assertSavedLabelOutput(
     throw new Error(
       'Save this label with the selected product and brand before printing.',
     )
-  if (
-    manualLabelFields(document).length &&
-    document.manualTextReviewedFor !== sourceKey(source)
-  )
-    throw new Error('Review manually entered product text before printing.')
 }
