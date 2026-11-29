@@ -21,7 +21,7 @@ import { recipeComponentUsage } from '@/lib/recipe-type'
 import { RecipeTypeBadge } from './recipe-type-badge'
 import { PantryPhoto } from './pantry-photo'
 import { resolveRecipeAllergens } from '@/lib/label-studio'
-import { LabelSourceAllergenReview, ProductAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -356,10 +356,9 @@ export function RecipeDetail({
             </section>
             {allergenReview && <section className="recipe-method">
               <h3>Allergen suggestions</h3>
-              <p>Review and confirm this evidence on each linked product before using it on labels.</p>
-              <ProductAllergenReview product={r} review={allergenReview} />
+              <p>Set the allergens that appear on each linked product’s labels.</p>
               {linked.filter((product) => !product.archived).map((product) => (
-                <LabelSourceAllergenReview key={product.id} workspace={w} source={{ kind: 'product', id: product.id }} mutate={canEdit ? onReviewAllergens : undefined} onOpenSource={open} />
+                <LabelSourceAllergenReview key={product.id} workspace={w} source={{ kind: 'product', id: product.id }} mutate={canEdit ? onReviewAllergens : undefined} />
               ))}
             </section>}
             <section className="recipe-method">

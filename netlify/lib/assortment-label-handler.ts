@@ -37,14 +37,9 @@ export async function handleAssortmentLabel(
       throw new Error(
         'Save a fixed outer assortment outside of a production run.',
       )
-    if (
-      !fixed &&
-      (snapshot.warnings.length ||
-        data.reviewed !== true ||
-        data.signature !== assortmentSignature(snapshot))
-    )
+    if (!fixed && data.signature !== assortmentSignature(snapshot))
       throw new Error(
-        'Resolve the label warnings and review a fresh actual-size preview before approving.',
+        'Build a fresh actual-size preview before saving the label job.',
       )
     if (!fixed && spec.batchId) {
       const outputJobs = active.filter(

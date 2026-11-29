@@ -24,10 +24,12 @@ export function RollArtworkPreview({
   design,
   profile,
   children,
+  compact = false,
 }: {
   design: { width: number; height: number }
   profile?: PrinterProfile
   children: ReactNode
+  compact?: boolean
 }) {
   if (profile) {
     try {
@@ -40,11 +42,11 @@ export function RollArtworkPreview({
   return (
     <figure className="studio-roll-artwork">
       <figcaption>
-        Loaded media: {(media.width / 72).toFixed(2)} ×{' '}
+        {compact ? '' : 'Loaded media: '}{(media.width / 72).toFixed(2)} ×{' '}
         {(media.height / 72).toFixed(2)} in ·{' '}
-        {rotationLabels[profile?.rotation ?? 0]}
+        {compact ? `${profile?.rotation ?? 0}°` : rotationLabels[profile?.rotation ?? 0]}
       </figcaption>
-      <span>Leading edge</span>
+      {!compact && <span>Leading edge</span>}
       <svg
         role="img"
         aria-label="Artwork on loaded media with the leading edge at the top"
@@ -52,6 +54,7 @@ export function RollArtworkPreview({
         viewBox={`0 0 ${media.width} ${media.height}`}
         style={{
           width: `min(100%, 520px, ${(420 * media.width) / media.height}px)`,
+          ['--print-preview-ratio' as string]: media.width / media.height,
         }}
       >
         <g transform={`matrix(${matrix.join(' ')})`} aria-hidden="true">
@@ -60,9 +63,9 @@ export function RollArtworkPreview({
           </svg>
         </g>
       </svg>
-      <span className="studio-roll-feed">
+      {!compact && <span className="studio-roll-feed">
         <ArrowDown size={16} aria-hidden="true" /> Feed direction
-      </span>
+      </span>}
     </figure>
   )
 }

@@ -75,14 +75,14 @@ it('orders verified weights and preserves subingredients without making an aller
   expect(data.values['recipe.ingredients']).toBe(
     'Ingredients: Bread flour (wheat flour, malt), Cane sugar',
   )
-  expect(data.values['recipe.allergens']).toBe('CONTAINS: WHEAT')
+  expect(data.values['recipe.allergens']).toBe('Contains: Wheat')
   expect(data.weightsVerified).toBe(true)
   w.ingredients[1].allergens = []
   expect(
     resolveLabelData(w, { kind: 'product', id: 'loaf' }).values[
       'recipe.allergens'
     ],
-  ).toBe('')
+  ).toBe('Contains: Wheat')
   expect(data.warnings).toEqual([])
 })
 it('uses actual normalized batch usage with its matching unit', () => {
@@ -191,7 +191,9 @@ it('validates editable structure and flags print risks', () => {
 })
 it('conditions hide blank, batch-only, and undeclared allergen elements', () => {
   const w = workspace()
+  w.products[0].allergenSelection = { checked: [], advisory: '' }
   const pending = resolveLabelData(w, { kind: 'product', id: 'loaf' })
+  delete w.products[0].allergenSelection
   confirmFixtureAllergens(w, w.products[0], ['Wheat'])
   const data = resolveLabelData(w, { kind: 'product', id: 'loaf' }),
     e = {

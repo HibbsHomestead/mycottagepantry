@@ -4,14 +4,14 @@ import {
   labelIngredientReviewFixture,
 } from '../src/test/fixtures/label-ingredient-review'
 import { mixedPackFixture } from '../src/test/fixtures/mixed-pack'
-import { majorAllergens } from '../src/lib/label-ingredient-review'
+import { validateAllergenSelection } from '../src/lib/label-ingredient-review'
 import {
   installWorkspaceFixture,
   workspaceFixtureUrl,
 } from './workspace-fixture'
 
 for (const width of [1440, 390]) {
-  test(`compares both statements and explicitly reviews allergens at ${width}px`, async ({
+  test(`expands supplier mixes and saves product allergen checkboxes at ${width}px`, async ({
     page,
   }, testInfo) => {
     const { workspace: oven } = mixedPackFixture()
@@ -37,19 +37,9 @@ for (const width of [1440, 390]) {
           expect(data.labelIngredientMode).toBe('merged')
           product.labelIngredientMode = data.labelIngredientMode
         } else {
-          expect(action).toBe('productAllergenReview')
-          expect(data.decisions.Wheat.status).toBe('present')
-          expect(data.decisions.Eggs.status).toBe('present')
-          expect(data.decisions.Peanuts).toEqual({
-            status: 'absent',
-            reason: 'Verified supplier clarification (fixture only)',
-          })
-          product.allergenReview = {
-            source: data.source,
-            decisions: data.decisions,
-            advisory: data.advisory,
-            reviewedAt: '2026-11-27T01:00:00.000Z',
-          }
+          expect(action).toBe('productAllergenSelection')
+          expect(data.checked).toEqual(['Eggs', 'Wheat', 'Soybeans'])
+          product.allergenSelection = validateAllergenSelection(data)
         }
       }
       await route.fulfill({
@@ -68,12 +58,10 @@ for (const width of [1440, 390]) {
     await dialog
       .getByLabel('Merge compound ingredients')
       .selectOption('merged')
-    const comparison = dialog.locator('.label-review-comparison')
+    const comparison = dialog.locator('.label-review-section').filter({ has: page.getByLabel('Merge compound ingredients') })
+    const expanded = 'Ingredients: Wheat flour, cane sugar, leavening (baking soda, cornstarch), soy lecithin (soy), Eggs, Highly refined peanut oil, Natural flavor'
     await expect(comparison).toContainText(
-      'Muffin mix (Wheat flour, cane sugar, leavening (baking soda, cornstarch), soy lecithin (soy))',
-    )
-    await expect(comparison).toContainText(
-      'Contains less than 2% of: baking soda, cornstarch, soy lecithin (soy), Natural flavor',
+      expanded,
     )
     expect(
       await comparison.evaluate(
@@ -92,56 +80,29 @@ for (const width of [1440, 390]) {
     await expect(
       dialog
         .getByText(
-          'Ingredients: Wheat flour, cane sugar, Eggs, Highly refined peanut oil. Contains less than 2% of: baking soda, cornstarch, soy lecithin (soy), Natural flavor',
+          expanded,
           { exact: true },
         )
         .first(),
     ).toBeVisible()
-    await dialog
-      .getByText('Major allergen review · Not confirmed', { exact: true })
-      .click()
-    const review = dialog.locator('details.label-review-section').filter({
-      has: page.getByRole('list', { name: 'Ingredient evidence' }),
-    })
-    await expect(review).toContainText('Muffin mix → soy lecithin (soy)')
-    await expect(review).toContainText(
-      'needs review · Blueberry muffins → Blueberry muffin recipe → Natural flavor',
-    )
-    await review.getByRole('list', { name: 'Ingredient evidence' }).screenshot({
-      path: testInfo.outputPath(`allergen-evidence-${width}.png`),
-    })
-    for (const allergen of majorAllergens)
-      await review
-        .getByRole('group', { name: allergen, exact: true })
-        .getByRole('combobox')
-        .selectOption(
-          ['Wheat', 'Eggs', 'Soybeans'].includes(allergen)
-            ? 'present'
-            : 'absent',
-        )
-    await review
-      .getByLabel('Reason for dismissal')
-      .fill('Verified supplier clarification (fixture only)')
-    await review.getByRole('button', { name: 'Save allergen review' }).click()
-    await expect(
-      dialog.getByText('CONTAINS: WHEAT, SOYBEANS, EGGS', { exact: true }),
-    ).toBeVisible()
-    await expect(
-      dialog.getByText('Major allergen review · Confirmed', { exact: true }),
-    ).toBeVisible()
+    const review = dialog.getByRole('group', { name: `Major allergens · ${product.name}` })
+    await expect(review.getByRole('checkbox', { checked: true })).toHaveCount(4)
+    const peanuts = review.getByRole('checkbox', { name: 'Peanuts' })
+    await peanuts.uncheck()
+    await expect(review.getByText('Peanuts detected in Highly refined peanut oil. Not checked.')).toBeVisible()
+    await review.getByRole('button', { name: 'Save allergens' }).click()
+    await expect(review.getByRole('button', { name: 'Save allergens' })).toBeDisabled()
+    await expect(peanuts).not.toBeChecked()
+    await review.screenshot({ path: testInfo.outputPath(`product-allergens-${width}.png`) })
   })
 }
 
-test('renders different statement modes and confirmed allergens on one six-pack label', async ({
+test('renders different statement modes and checked allergens on one six-pack label', async ({
   page,
 }, testInfo) => {
   const { workspace, pack, outputs, ingredients } = mixedPackFixture()
   outputs[0].labelIngredientMode = 'merged'
   ingredients[1].subingredients = 'blueberries, cane sugar'
-  ingredients[1].labelComponentWeights = {
-    text: ingredients[1].subingredients,
-    shares: { '1': '90', '2': '10' },
-  }
   confirmFixtureAllergens(workspace, outputs[0], ['Wheat'])
   confirmFixtureAllergens(workspace, outputs[1], ['Wheat', 'Milk'])
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -168,7 +129,7 @@ test('renders different statement modes and confirmed allergens on one six-pack 
   await expect(preview.getByText(blueberry, { exact: true })).toBeVisible()
   await expect(preview.getByText(cranberry, { exact: true })).toBeVisible()
   await expect(
-    preview.getByText('CONTAINS: WHEAT, MILK', { exact: true }),
+    preview.getByText('Contains: Milk, Wheat', { exact: true }).first(),
   ).toBeVisible()
   await preview.screenshot({
     path: testInfo.outputPath('mixed-pack-label-review.png'),

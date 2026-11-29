@@ -225,7 +225,7 @@ export async function browserPrint(
       'afterprint',
       () => {
         cleanup()
-        previousFocus?.focus()
+        previousFocus?.focus({ preventScroll: true })
       },
       { once: true },
     )

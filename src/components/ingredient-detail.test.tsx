@@ -53,6 +53,15 @@ const jarFixture = () => ({
     { from: 'jar', to: 'cup', amountFrom: 1, amountTo: 0.375, verified: true },
   ],
 })
+it('edits a purchased mix from the package list without percentage fields', async () => {
+  const user = userEvent.setup()
+  const ingredient = { id: 'cookie-mix', name: 'Peanut Butter Cookie Mix', unit: 'g', quantity: 0, subingredients: 'Peanuts, wheat flour (iron, niacin); contains 2% or less of: salt' }
+  render(<IngredientDetail ingredient={ingredient} initialEditing {...props()} />)
+  await user.click(screen.getByRole('tab', { name: 'Ingredients & Allergens' }))
+  expect(screen.getByLabelText('Subingredients text')).toHaveValue(ingredient.subingredients)
+  expect(screen.queryByText(/supplier component weights|% by weight/i)).not.toBeInTheDocument()
+  expect(screen.getByText(/in the order shown on the package/i)).toBeVisible()
+})
 it('keeps oz enabled and accepts it without reverting or reinterpreting cup contents', async () => {
   const p = props(),
     user = userEvent.setup(),

@@ -23,17 +23,15 @@ it.each([1, 2, 3])(
       expect(body).toContain(
         '2 selling packages · Chocolate muffin (individually packaged)',
       )
-      expect(body).toContain('CONTAINS: MILK')
-      expect(body).toContain('Reviewed supplier advisory: May contain soy')
+      expect(body).toContain('Contains: Milk')
+      expect(body).toContain('May contain soy')
       expect(
         assortmentReview(workspace, plan, { group: 0, component: 1 })
           .copies,
       ).toBe(4)
     }
     if (flavors > 2) {
-      expect(body).toContain(
-        'Reviewed advisory: Made on shared equipment with tree nuts',
-      )
+      expect(body).not.toContain('tree nuts')
       const item = assortmentReview(workspace, plan, {
         group: 0,
         component: 2,
@@ -95,16 +93,14 @@ it('requires actual combinations and validates fixed basket selling-package coun
   expect(assortmentReview(workspace, plan, outer).warnings).toEqual([])
 })
 
-it('blocks missing data and unreadable layouts, invalidating review without changing a prior snapshot', () => {
+it('falls back for missing supplier data and still blocks unreadable layouts without rewriting prior snapshots', () => {
   const { workspace, plan } = assortmentFixture()
   const approved = assortmentReview(workspace, plan, outer)
   const originalText = approved.document.elements[1].text
   workspace.ingredients[1].subingredients = ''
   workspace.ingredients[1].reviewed = false
   const missing = assortmentReview(workspace, plan, outer)
-  expect(missing.warnings.join('\n')).toMatch(
-    /verify allergens[\s\S]*subingredients/,
-  )
+  expect(missing.warnings).toEqual([])
   expect(missing.reviewKey).not.toBe(approved.reviewKey)
   expect(approved.document.elements[1].text).toBe(originalText)
   workspace.label_templates[0].height = 72

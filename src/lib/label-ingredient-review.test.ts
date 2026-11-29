@@ -26,100 +26,37 @@ const document = {
 }
 
 describe('shared ingredient declaration and allergen review', () => {
-  it('uses verified product weights, consolidates flour and expands nested leavening without touching allergen qualifiers', () => {
-    const { workspace, product } = labelIngredientReviewFixture()
-    const source = { kind: 'product', id: product.id } as const
-    const original = resolveLabelData(workspace, source)
-    expect(original.values['recipe.ingredients']).toContain(
-      'Muffin mix (Wheat flour, cane sugar, leavening (baking soda, cornstarch), soy lecithin (soy))',
-    )
-    expect(original.ingredientMerge).toMatchObject({ mode: 'parenthetical', merged: '', issues: [], parts: [] })
-    product.labelIngredientMode = 'merged'
-    const pending = resolveLabelData(workspace, source)
-    expect(pending.ingredientMerge?.merged).toBe(
-      'Ingredients: Wheat flour, cane sugar, Eggs, Oil. Contains less than 2% of: baking soda, cornstarch, soy lecithin (soy), Natural flavor',
-    )
-    expect(pending.ingredientMerge?.parts[0]).toMatchObject({
-      name: 'Wheat flour',
-      weight: 85,
-      contributions: [{ grams: 65 }, { grams: 20 }],
-    })
-    expect(pending.values['recipe.allergens']).toBe('')
-    expect(() => validateLabelRunContent(document, pending, ['front'])).toThrow(
-      /not confirmed/,
-    )
-    confirmFixtureAllergens(
-      workspace,
-      product,
-      ['Wheat', 'Eggs', 'Soybeans'],
-      'May contain sesame.',
-    )
-    const confirmed = resolveLabelData(workspace, source)
-    expect(confirmed.values['recipe.ingredients']).toBe(
-      pending.ingredientMerge?.merged,
-    )
-    expect(confirmed.allergens).toEqual(
-      expect.arrayContaining(['Eggs', 'Wheat', 'Soybeans']),
-    )
-    expect(confirmed.values['recipe.allergenAdvisory']).toBe(
-      'May contain sesame.',
-    )
-    expect(() =>
-      validateLabelRunContent(document, confirmed, ['front']),
-    ).not.toThrow()
-    expect(original.ingredientMerge?.mode).toBe('parenthetical')
-  })
-
-  it('opts in per design and can retain a nested supplier mix without weights', () => {
-    const { workspace, product, mix } = labelIngredientReviewFixture()
+  it('expands purchased mixes at their recipe weight and keeps package order without percentages', () => {
+    const { workspace, product, mix, recipe } = labelIngredientReviewFixture()
     const source = { kind: 'product', id: product.id } as const
     delete product.labelIngredientMode
-    mix.name = mix.statement = 'Peanut Butter Cookie Mix'
-    mix.subingredients = 'Peanuts, enriched flour (wheat flour, niacin), sugar'
     delete mix.labelComponentWeights
-    confirmFixtureAllergens(workspace, product, ['Peanuts', 'Wheat', 'Eggs', 'Soybeans'])
-    const standard = resolveLabelData(workspace, source)
-    expect(standard.values['recipe.ingredients']).toContain('Peanut Butter Cookie Mix (Peanuts, enriched flour (wheat flour, niacin), sugar)')
-    expect(standard.ingredientMerge).toMatchObject({ mode: 'parenthetical', issues: [], parts: [] })
-    expect(() => validateLabelRunContent(document, standard, ['front'])).not.toThrow()
-
-    const design = { productId: product.id, mode: 'merged' as const, standardIds: [] }
-    const blocked = resolveLabelData(workspace, source, undefined, design)
-    expect(() => validateLabelRunContent(document, blocked, ['front'])).toThrow(/Peanut Butter Cookie Mix.*Enter percentages.*Print with the standard format/)
-    const allergensOnly = { ...document, elements: [newElement('text', '', 'recipe.allergens')] }
-    expect(() => validateLabelRunContent(allergensOnly, blocked, ['front'])).not.toThrow()
-    const fallback = resolveLabelData(workspace, source, undefined, design, { ingredientIds: [mix.id] })
-    expect(fallback.values['recipe.ingredients']).toContain('Peanut Butter Cookie Mix (Peanuts, enriched flour (wheat flour, niacin), sugar)')
-    expect(() => validateLabelRunContent(document, fallback, ['front'])).not.toThrow()
-    expect(fallback.allergenReview).toEqual(standard.allergenReview)
-    mix.labelComponentWeights = { text: mix.subingredients, shares: { '1': '50', '2': '40', '3': '10', '2.1': '99', '2.2': '1' } }
-    const merged = resolveLabelData(workspace, source, undefined, design)
-    expect(merged.ingredientMerge?.merged).toContain('wheat flour')
-    expect(merged.ingredientMerge?.merged).not.toContain('enriched flour')
-    expect(merged.allergenReview).toEqual(standard.allergenReview)
-    expect(resolveLabelData(workspace, source).values['recipe.ingredients']).toBe(standard.values['recipe.ingredients'])
+    mix.name = mix.statement = 'Peanut Butter Cookie Mix'
+    mix.subingredients = 'Ingredients: Wheat flour, peanuts, leavening (baking soda, starch (corn, potato)). contains 2% or less of: salt, soy lecithin'
+    recipe.lines = [{ ingredientId: 'oil', quantity: 150, unit: 'g' }, ...recipe.lines.filter((line: { ingredientId: string }) => line.ingredientId !== 'oil')]
+    const data = resolveLabelData(workspace, source)
+    expect(data.values['recipe.ingredients']).toBe('Ingredients: Oil, Wheat flour, peanuts, leavening (baking soda, starch (corn, potato)); contains 2% or less of: salt, soy lecithin; Eggs, Natural flavor')
+    expect(data.values['recipe.allergens']).toBe('Contains: Eggs, Peanuts, Wheat, Soybeans')
+    expect(data.ingredientMerge).toMatchObject({ mode: 'merged', issues: [] })
+    expect(() => validateLabelRunContent(document, data, ['front'])).not.toThrow()
+    const never = resolveLabelData(workspace, source, undefined, { productId: product.id, mode: 'parenthetical', standardIds: [] })
+    expect(never.values['recipe.ingredients']).toContain('Peanut Butter Cookie Mix (Ingredients: Wheat flour, peanuts, leavening')
+    expect(never.values['recipe.allergens']).toEqual(data.values['recipe.allergens'])
+    expect(resolveLabelData(workspace, source).values).toEqual(data.values)
+    workspace.ingredients.push({ id: 'salt', name: 'Salt', unit: 'g' })
+    recipe.lines.push({ ingredientId: 'salt', quantity: 110, unit: 'g' })
+    expect(resolveLabelData(workspace, source).values['recipe.ingredients']).toBe('Ingredients: Oil, Salt, Wheat flour, peanuts, leavening (baking soda, starch (corn, potato)); contains 2% or less of: soy lecithin; Eggs, Natural flavor')
   })
 
-  it('retains the fallback when supplier shares are missing or stale and blocks merged printing', () => {
-    const { workspace, mix, product } = labelIngredientReviewFixture()
+  it('deduplicates direct ingredients at their earliest position and ignores obsolete supplier weight data', () => {
+    const { workspace, mix, product, recipe } = labelIngredientReviewFixture()
     const source = { kind: 'product', id: product.id } as const
     product.labelIngredientMode = 'merged'
-    delete mix.labelComponentWeights.shares['3.2']
-    let data = resolveLabelData(workspace, source)
-    expect(data.ingredientMerge?.merged).toBe('')
-    expect(data.values['recipe.ingredients']).toContain(
-      'leavening (baking soda, cornstarch)',
-    )
-    expect(() => validateLabelRunContent(document, data, ['front'])).toThrow(
-      /Merged ingredient order is unconfirmed/,
-    )
-    mix.labelComponentWeights.shares['3.2'] = '50'
-    mix.subingredients += ', peanut flour'
-    data = resolveLabelData(workspace, source)
-    expect(data.ingredientMerge?.merged).toBe('')
-    expect(data.allergenReview?.evidence).toContainEqual(
-      expect.objectContaining({ allergen: 'Peanuts' }),
-    )
+    recipe.lines.find((line: { ingredientId: string }) => line.ingredientId === 'flour').quantity = 200
+    mix.subingredients = 'Peanuts, Wheat flour, cane sugar, leavening (baking soda, cornstarch)'
+    expect(resolveLabelData(workspace, source).values['recipe.ingredients']).toBe('Ingredients: wheat flour, Peanuts, cane sugar, leavening (baking soda, cornstarch), Eggs, Oil, Natural flavor')
+    delete mix.labelComponentWeights
+    expect(resolveLabelData(workspace, source).values['recipe.ingredients']).toMatch(/^Ingredients: wheat flour, Peanuts,/)
   })
 
   it('uses a strict less-than threshold and rejects supplier wording it cannot safely split', () => {
@@ -199,13 +136,13 @@ describe('shared ingredient declaration and allergen review', () => {
         (entry) => entry.confidence === 'incomplete data',
       ),
     ).toBe(true)
-    expect(changed.values['recipe.allergens']).toBe('')
+    expect(changed.values['recipe.allergens']).toBe(before.values['recipe.allergens'])
     expect(before.values['recipe.allergens']).toBe(
-      'CONTAINS: WHEAT, SOYBEANS, EGGS',
+      'Contains: Eggs, Wheat, Soybeans',
     )
   })
 
-  it('blocks circular prep and keeps merge and confirmation scoped to each mixed pack flavor', () => {
+  it('detects circular prep and keeps merge and checkbox selections scoped to each mixed pack flavor', () => {
     const { workspace, outputs, recipes, ingredients, pack, template, labels } =
       mixedPackFixture()
     outputs[0].labelIngredientMode = 'merged'
@@ -235,9 +172,9 @@ describe('shared ingredient declaration and allergen review', () => {
         unit: 'loose' as const,
       })),
     }
-    const blocked = assortmentLabel(workspace, spec).snapshot
-    expect(blocked.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/Cranberry muffins: Allergen information not confirmed/)]))
-    expect(blocked.warnings.every((warning) => !warning.includes('Blueberry muffins: Allergen information not confirmed'))).toBe(true)
+    const suggested = assortmentLabel(workspace, spec).snapshot
+    expect(suggested.warnings).toEqual([])
+    expect(suggested.combinedContains).toBe('Contains: Milk, Wheat')
     confirmFixtureAllergens(workspace, outputs[1], ['Wheat', 'Milk'])
     const { snapshot } = assortmentLabel(workspace, spec)
     expect(snapshot.warnings).toHaveLength(0)
@@ -245,17 +182,17 @@ describe('shared ingredient declaration and allergen review', () => {
       {
         declaration: 'Ingredients: Muffin flour, blueberries, cane sugar',
         sourceRevision: { ingredientMode: 'merged' },
-        confirmedAllergens: ['Wheat'],
+        checkedAllergens: ['Wheat'],
       },
       {
         declaration: 'Ingredients: Muffin flour, cranberry fruit',
         sourceRevision: { ingredientMode: 'parenthetical' },
-        confirmedAllergens: ['Wheat', 'Milk'],
+        checkedAllergens: ['Milk', 'Wheat'],
       },
     ])
     delete ingredients[1].labelComponentWeights
     const missing = assortmentLabel(workspace, spec).snapshot
-    expect(missing.warnings).toEqual([expect.stringMatching(/Blueberry muffins: Merged ingredient order is unconfirmed/)] )
+    expect(missing.warnings).toEqual([])
     expect(missing.sections[1].declaration).toBe(snapshot.sections[1].declaration)
     outputs[0].labelStandardIngredientIds = [ingredients[1].id]
     expect(assortmentLabel(workspace, spec).snapshot.warnings).toEqual([])
@@ -265,7 +202,7 @@ describe('shared ingredient declaration and allergen review', () => {
       kind: 'product',
       id: outputs[0].id,
     })
-    expect(cyclic.ingredientMerge?.issues.join(' ')).toMatch(/cyclic/)
+    expect(cyclic.warnings.join(' ')).toMatch(/cyclic/)
     expect(cyclic.allergenReview?.status).toBe('changed')
   })
 })

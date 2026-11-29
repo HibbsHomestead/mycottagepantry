@@ -21,7 +21,6 @@ import {
   elementAssetId,
   elementVisible,
   labelTextRuns,
-  assertIngredientFit,
   type LabelData,
   type LabelDocument,
 } from '../../src/lib/label-studio'
@@ -143,7 +142,6 @@ export async function exportSvgLabelPdf(
         return bytes
       }),
     )
-    assertIngredientFit(document, data)
     const inlined: Item[] = []
     for (const id of new Set(
       document.elements

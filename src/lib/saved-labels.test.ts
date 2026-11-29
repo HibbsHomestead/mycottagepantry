@@ -132,9 +132,8 @@ it('resolves both sides from the new product, preserves manual text and applies 
   expect(old.values['recipe.ingredients']).toContain('Milk')
   expect(data.values['recipe.ingredients']).toContain('Almond')
   expect(data.values['recipe.ingredients']).not.toContain('Milk')
-  expect(old.values['recipe.allergens']).toContain('MILK')
-  expect(data.values['recipe.allergens']).not.toContain('MILK')
-  expect(data.values['recipe.allergens']).toContain('TREE NUTS')
+  expect(old.values['recipe.allergens']).toBe('Contains: Milk')
+  expect(data.values['recipe.allergens']).toBe('Contains: Tree nuts')
   expect(elementText(copy.elements[0], data)).toBe('Almond loaf')
   expect(elementText(labelSide(copy, 'back').elements[0], data)).toBe(
     data.values['recipe.ingredients'],
@@ -148,8 +147,6 @@ it('resolves both sides from the new product, preserves manual text and applies 
       text: 'Keep refrigerated',
     },
   ])
-  expect(() => validateSavedLabelContext(w, copy)).toThrow(/manually entered/)
-  copy.manualTextReviewedFor = sourceKey(source)
   expect(() => validateSavedLabelContext(w, copy)).not.toThrow()
 })
 it('preserves multiple explicit links and legacy assignments without guessing a source for shared or unlinked designs', () => {

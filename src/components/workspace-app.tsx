@@ -963,7 +963,7 @@ export function WorkspaceApp() {
           (checkpointKind === 'receive' && action === 'receive')) void formCheckpoint.clear()
       if (keepProductionOpen) setSelected(savedProduction)
       setState(result.workspace)
-      if (!['ingredientAllergenSource', 'productAllergenReview', 'productAllergenMapping', 'labelProductStandardFormat'].includes(action)) setFormDirty(false)
+      if (!['ingredientAllergenSource', 'productAllergenReview', 'productAllergenMapping', 'productAllergenSelection', 'labelProductStandardFormat'].includes(action)) setFormDirty(false)
       if (
         ![
           'ingredientBarcode',
@@ -985,6 +985,7 @@ export function WorkspaceApp() {
           'productRecipeLink',
           'productAllergenReview',
           'productAllergenMapping',
+          'productAllergenSelection',
           'labelProductStandardFormat',
           'productionChecklist',
         ].includes(action) &&
@@ -3031,7 +3032,6 @@ export function WorkspaceApp() {
                   canManage={ready && ['Owner', 'Manager'].includes(role)}
                   save={(data) => mutate('assortmentLabel', 'label_print_jobs', data)}
                   onReviewAllergens={mutate}
-                  onOpenSource={open}
                 />
               )}
               {page === 'Labels' && sub !== 'Assortments' && (
@@ -3853,7 +3853,6 @@ export function WorkspaceApp() {
           key={selected.id}
           initialEditing={selected.startEditing === true}
           initialReviewSection={selected.reviewSetup}
-          openComponentWeights={selected.openComponentWeights === true}
           isOwner={role === 'Owner'}
           ingredient={ingredients.find((i) => i.id === selected.id) || selected}
           workspace={state}
@@ -6562,10 +6561,6 @@ export function WorkspaceApp() {
           role={role}
           onWorkspace={setState}
           onReviewAllergens={mutate}
-          onOpenSource={(kind, item) => {
-            if (!item?.openComponentWeights) setPreviewProduct(null)
-            open(kind, item)
-          }}
           onOpenChange={(next) => {
             if (!next) setPreviewProduct(null)
           }}

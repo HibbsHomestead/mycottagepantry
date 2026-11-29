@@ -77,8 +77,8 @@ it('checks a verified front/back set with declarations only on Back and preserve
   )
   expect(issues()).toEqual([])
 })
-it('uses exact ingredient IDs, deduplicates source issues, and respects saved review after unrelated edits', () => {
-  const { w, issues } = fixture()
+it('uses exact ingredient IDs and reports source issues without requiring allergen re-review', () => {
+  const { w, data, issues } = fixture()
   w.ingredients.push({ id: 'duplicate-name', name: 'Flour', reviewed: false })
   w.ingredients[0].cost = 90
   expect(issues()).toEqual([])
@@ -95,7 +95,8 @@ it('uses exact ingredient IDs, deduplicates source issues, and respects saved re
   expect(ingredientIssues[0].side).toBeUndefined()
   expect(
     source.some((issue) => /source changes need re-review/.test(issue.message)),
-  ).toBe(true)
+  ).toBe(false)
+  expect(data().values['recipe.allergens']).toBe('Contains: Wheat')
 })
 it('keeps genuinely missing names and required subingredients visible despite saved review', () => {
   const { w, issues } = fixture()

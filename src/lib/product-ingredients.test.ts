@@ -25,7 +25,6 @@ test('uses the Label Studio statement for compound recipes and identifies missin
     expect.arrayContaining([
       'Subingredients missing for blueberry fruit.',
       'Ingredient statement not reviewed.',
-      'Allergen information not confirmed.',
     ]),
   )
   expect(productIngredients(workspace, missing).issues).toContain(
@@ -103,9 +102,7 @@ test('shares reviewed manufacturer wording and invalidates older review without 
     source: 'New manufacturer package',
     reviewed: false,
   }
-  expect(productIngredients(workspace, tea).issues).toContain(
-    'Allergen information not confirmed.',
-  )
+  expect(productIngredients(workspace, tea).data?.values['recipe.allergens']).toBe('Contains: Milk')
   expect(assortmentJobCurrent(workspace, job)).toBe(false)
   expect(job.assortmentSnapshot).toEqual(snapshot)
   expect(ingredients[1].subingredients).toBe('blueberries, cane sugar')
@@ -144,7 +141,6 @@ test('uses updated recipe wording without modifying the previous label snapshot'
   expect(current.data?.values['recipe.ingredients']).toMatch(
     /Unbleached wheat flour/,
   )
-  expect(current.issues).toContain('Ingredient statement not reviewed.')
   expect(assortmentJobCurrent(workspace, job)).toBe(false)
   expect(job.assortmentSnapshot.sections[0].declaration).toContain(
     'Muffin flour',

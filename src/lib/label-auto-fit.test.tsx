@@ -85,7 +85,7 @@ it('preserves manual spacing, punctuation and allergens without transformation',
       .join(''),
   ).toBe(text)
 })
-it('stops at configured minimum, flags canvas and blocks PDF output while allowing draft validation', async () => {
+it('stops at configured minimum, flags canvas and still creates a PDF', async () => {
   const { document, data } = ingredientStatementFixture()
   const e = {
     ...document.elements[0],
@@ -122,7 +122,7 @@ it('stops at configured minimum, flags canvas and blocks PDF output while allowi
         image: async () => new Uint8Array(),
       },
     ),
-  ).rejects.toThrow(ingredientOverflowMessage)
+  ).resolves.toBeInstanceOf(Uint8Array)
 })
 it('uses identical fitted line runs on SVG and physical PDF pages', async () => {
   const { document, data } = ingredientStatementFixture()
@@ -156,7 +156,7 @@ it('uses identical fitted line runs on SVG and physical PDF pages', async () => 
     height: d.height,
   })
 })
-it('cannot bypass overflow by acknowledging warnings', () => {
+it('does not require acknowledgement of overflow warnings', () => {
   const { document } = ingredientStatementFixture()
   expect(
     labelOutputBlocker({
@@ -164,10 +164,8 @@ it('cannot bypass overflow by acknowledging warnings', () => {
       doc: document,
       copies: 1,
       layout: defaultSheet,
-      issues: [ingredientOverflowMessage],
-      reviewed: true,
     }),
-  ).toBe(ingredientOverflowMessage)
+  ).toBeNull()
 })
 
 it('rechecks long wording and physical stock bounds without modifying content or manual size', () => {

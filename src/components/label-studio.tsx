@@ -1,9 +1,8 @@
-import { checkLabelSet, labelOutputIssues } from '@/lib/label-check'
+import { checkLabelSet, labelOutputIssues, printWarning } from '@/lib/label-check'
 import { FormErrorNotice } from './form-error-notice'
 import { SectionNavigation } from './section-navigation'
 import {
   labelLayout,
-  labelRunDeclarations,
   labelSetPlan,
   labelSide,
   labelSides,
@@ -21,9 +20,11 @@ import { withLibraryArtwork } from '@/lib/artwork-library'
 import { LabelPrinterSettings } from './label-printer-settings'
 import { RollArtworkPreview } from './label-print-media'
 import { LabelAssortmentWorkflow } from './label-assortment-workflow'
-import { LabelMergeReview, LabelSourceAllergenReview, MergeCompoundChoices, useLabelStandardOutput, type ReviewMutation } from './label-ingredient-review'
+import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from './ui/dialog'
 import {
   LabelPrintOptions,
+  PrintProfileField,
   missingPrinterProfile,
   outputFailureStatus,
   printRunDesign,
@@ -268,7 +269,6 @@ export function LabelStudio({
     [connected, setConnected] = useState(false),
     [copiesDraft, setCopies] = useState(1),
     [layoutDraft, setLayout] = useState<SheetLayout>(defaultSheet),
-    [reviewed, setReviewed] = useState(false),
     [brandDraft, setBrandDraft] = useState<Item>({
       id: '',
       name: 'Everyday brand',
@@ -386,10 +386,9 @@ export function LabelStudio({
     [w.font_assets],
   )
   const availableFonts = [...fontCatalog, ...customFonts]
-  const standardOutput = useLabelStandardOutput(JSON.stringify([doc?.id, doc?.revision, doc?.ingredientMerge, source]))
   const assets = withLibraryArtwork(w.graphic_assets),
     brand = (w.brand_kits || []).find((b) => b.id === brandId),
-    data = resolveLabelData(w, source, brand, doc?.ingredientMerge, standardOutput.value),
+    data = resolveLabelData(w, source, brand, doc?.ingredientMerge),
     checkItems = doc ? checkLabelSet(doc, data, assets, customFonts) : [],
     issues = checkItems.map((i) => i.message),
     element = editorDoc?.elements.find((e) => e.id === selected),
@@ -467,8 +466,6 @@ export function LabelStudio({
       active = false
     }
   }, [usedFontSignature, w.font_assets])
-  const bindingSignature = JSON.stringify(data)
-  useEffect(() => setReviewed(false), [bindingSignature])
   async function request(
     action: string,
     payload: Record<string, any>,
@@ -543,7 +540,6 @@ export function LabelStudio({
     setStatus('Unsaved changes')
     setLibraryStatus('')
 
-    setReviewed(false)
   }
   function change(patch: Partial<LabelDocument>) {
     if (!doc) return
@@ -669,7 +665,6 @@ export function LabelStudio({
     setSaveFailed(false)
 
     setError('')
-    setReviewed(false)
     return true
   }
   function navigateStudio(next: string) {
@@ -768,7 +763,6 @@ export function LabelStudio({
   }
   function changeSource(next: LabelSource) {
     setSource(next)
-    setReviewed(false)
     if (doc?.workflowVersion === 1)
       change({
         source: next,
@@ -1203,12 +1197,17 @@ export function LabelStudio({
     }
   }
   const [printCancel, setPrintCancel] = useState<AbortController>()
+  const printPanel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const panel = printPanel.current
+    if (!panel) return
+    const bounds = panel.getBoundingClientRect()
+    const inset = window.innerWidth <= 700 ? 64 : 0
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight - inset)
+      panel.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+  }, [section, doc?.id])
   async function output(type: LabelOutputType) {
-    if (!doc || outputBusy.current || colorEditing) return
-    if (doc.workflowVersion === 1 && (dirty || revision.current < 1)) {
-      setError('Save this label before printing or exporting.')
-      return
-    }
+    if (!doc || !source.id || outputBusy.current || colorEditing) return
     outputBusy.current = true
     const controller = type === 'print' && selectedPrinter?.method !== 'qz' ? new AbortController() : undefined
     setPrintCancel(controller)
@@ -1219,14 +1218,11 @@ export function LabelStudio({
         type,
         doc,
         source,
-        standardIngredientOutput: standardOutput.value,
         brandId,
         copies,
         layout,
         selectedPrinter,
         printingMethod,
-        issues: outputIssues,
-        reviewed,
         customFonts,
         request: (action, data, signal) => request(action, data, undefined, signal),
         signal: controller?.signal,
@@ -1248,7 +1244,7 @@ export function LabelStudio({
           latestWorkspace.current = next
           onWorkspace(next)
         },
-        beforeOutput: async () => !dirty,
+        beforeOutput: async () => doc.workflowVersion !== 1 || (!dirty && revision.current > 0) || saveDocument(),
         parts,
         order,
         runIndex,
@@ -1409,7 +1405,6 @@ export function LabelStudio({
             colorOriginal.current = null
             current.current = next
             setDoc(next)
-            setReviewed(false)
           } else commit(next)
           setColorEditing(false)
           setRecentColors((prev) => recentColorList(prev, c))
@@ -1448,12 +1443,10 @@ export function LabelStudio({
   const runDesign = doc && printRunDesign(doc, parts, order, runIndex)
   let sourcePrintBlock = ''
   let outputIssues = issues
-  let printUsage = { ingredients: false, allergens: false }
   if (doc && section === 'Print & Export') {
     try {
       const sides = doc.format === 'front-back' ? labelSetPlan(doc, copies, parts, order).runs[runIndex]?.sequence : ['front'] as LabelSide[]
       if (!sides) throw new Error('Choose a print run.')
-      printUsage = labelRunDeclarations(doc, data, sides)
       outputIssues = labelOutputIssues(doc, data, sides, checkItems)
       validateLabelRunContent(doc, data, sides)
     } catch (cause) {
@@ -1467,15 +1460,15 @@ export function LabelStudio({
   )
   const mergeProductId = sourceProductId(source)
   const designMerge = doc?.ingredientMerge?.productId === mergeProductId ? doc?.ingredientMerge : undefined
-  const sourceControls = (
-    <div className="studio-source">
+  const sourceControls = (advanced = false) => (
+    <div className={advanced ? 'studio-print-source-settings' : 'studio-source'}>
+      {(advanced || section !== 'Print & Export') && (
       <Control label="Populate from">
         <select data-label-output-source={section === 'Print & Export' ? '' : undefined}
           value={source.kind}
           onChange={(e) => {
             const kind = e.target.value as LabelSource['kind']
             changeSource({ kind, id: '' })
-            setReviewed(false)
           }}
         >
           <option value="product">Product & recipe</option>
@@ -1483,12 +1476,13 @@ export function LabelStudio({
           <option value="ingredient">Pantry item</option>
         </select>
       </Control>
+      )}
+      {!advanced && (
       <Control label={source.kind === 'product' ? 'Product' : 'Choose record'}>
         <select
           value={source.id}
           onChange={(e) => {
             changeSource({ kind: source.kind, id: e.target.value })
-            setReviewed(false)
           }}
         >
           <option value="">Choose…</option>
@@ -1500,7 +1494,8 @@ export function LabelStudio({
           ))}
         </select>
       </Control>
-      {source.kind === 'batch' && (
+      )}
+      {!advanced && source.kind === 'batch' && (
         <Control label="Packaged product">
           <select
             value={source.productId || ''}
@@ -1523,28 +1518,29 @@ export function LabelStudio({
           </select>
         </Control>
       )}
-      {doc?.workflowVersion === 1 && mergeProductId && data.ingredientMerge && (
+      {(advanced || section !== 'Print & Export') && doc?.workflowVersion === 1 && mergeProductId && data.ingredientMerge && (
         <div>
           <Control label="Merge compound ingredients for this design">
             <select disabled={!canEdit} value={designMerge?.mode || 'product'} onChange={(event) => {
               const mode = event.target.value
-              standardOutput.reset()
-              change({ ingredientMerge: mode === 'merged' || mode === 'parenthetical' ? { productId: mergeProductId, mode, standardIds: data.ingredientMerge!.standardIds } : undefined })
+              change({ ingredientMerge: mode === 'merged' || mode === 'parenthetical' ? { productId: mergeProductId, mode, standardIds: [] } : undefined })
             }}>
               <option value="product">Use product setting</option>
-              <option value="parenthetical">Off · Mix (parts)</option>
-              <option value="merged">On · Merge by verified weight</option>
+              <option value="merged">Always</option>
+              <option value="parenthetical">Never</option>
             </select>
           </Control>
-          {canEdit && !standardOutput.value && <MergeCompoundChoices preview={data.ingredientMerge} change={(standardIds) => change({ ingredientMerge: { productId: mergeProductId, mode: 'merged', standardIds } })} />}
         </div>
       )}
     </div>
   )
+  const printWarnings = outputIssues.filter(printWarning)
+  if (doc?.workflowVersion === 1 && manualLabelFields(doc).length && doc.manualTextReviewedFor !== sourceKey(source))
+    printWarnings.push('Manually entered text stays unchanged when you select a different product.')
   const labelCheck = (
     <div className="studio-check">
       <details>
-        <summary>Label check · {issues.length} items need attention</summary>
+        <summary>Label warnings ({issues.length})</summary>
         <h3>Label Check</h3>
         <p>
           Checks use current saved source data and both sides of this draft.
@@ -1608,16 +1604,6 @@ export function LabelStudio({
           may change final order.
         </p>
       </details>
-      {issues.length > 0 && (
-        <label className="studio-review">
-          <input
-            type="checkbox"
-            checked={reviewed}
-            onChange={(e) => setReviewed(e.target.checked)}
-          />
-          I reviewed these warnings and the final label.
-        </label>
-      )}
     </div>
   )
   const sideNavigation =
@@ -1788,15 +1774,15 @@ export function LabelStudio({
               onClose={() => setDeleteTargets(null)}
             />
           )}
-          {section !== 'Labels' && recoveryTools}
-          {doc && (
+          {section !== 'Labels' && section !== 'Print & Export' && recoveryTools}
+          {doc && section !== 'Print & Export' && (
             <div className="studio-recovery-bar">
               <button className="btn secondary" onClick={exportRecovery}>
                 Export editable recovery file
               </button>
             </div>
           )}
-          {draftStatus && (
+          {draftStatus && section !== 'Print & Export' && (
             <p
               role={
                 draftStatus.startsWith('Recovery checkpoint failed')
@@ -2127,7 +2113,7 @@ export function LabelStudio({
                   )}
                 </>
               )}
-              {sourceControls}
+              {sourceControls()}
               {doc.workflowVersion === 1 &&
                 manualLabelFields(doc).length > 0 &&
                 doc.manualTextReviewedFor !== sourceKey(source) && (
@@ -2146,16 +2132,6 @@ export function LabelStudio({
                         </li>
                       ))}
                     </ul>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        onChange={() =>
-                          change({ manualTextReviewedFor: sourceKey(source) })
-                        }
-                      />{' '}
-                      I reviewed this manual text for the selected product.
-                    </label>
                   </section>
                 )}
               <div className="studio-set-toolbar">
@@ -2664,7 +2640,6 @@ export function LabelStudio({
                             ]
                             future.current = []
                             setStatus('Unsaved changes')
-                            setReviewed(false)
                           }
                         }
                       }}
@@ -2706,7 +2681,7 @@ export function LabelStudio({
                   </p>
                   <details className="studio-mobile-data">
                     <summary>Preview data & Label Check</summary>
-                    {sourceControls}
+                    {sourceControls()}
                     {labelCheck}
                   </details>
                 </div>
@@ -3387,7 +3362,7 @@ export function LabelStudio({
                           })}
                         </details>
                       )}
-                      {sourceControls}
+                      {sourceControls()}
                       <Control label="Brand kit">
                         <select
                           value={brandId}
@@ -3957,173 +3932,117 @@ export function LabelStudio({
           )}
           {section === 'Print & Export' &&
             (doc ? (
-              <div className="studio-print-layout">
-                <section className="panel studio-print-controls">
+              <div ref={printPanel} className="studio-print-layout" aria-label="Print & Export">
+                <section className="panel studio-print-controls" aria-label="Print setup">
                   <h2>Preview and print</h2>
-                  <FormErrorNotice
-                    message={
-                      outputIssues.some((i) => i.includes(ingredientOverflowMessage))
-                        ? ingredientOverflowMessage
-                        : ''
-                    }
-                  />
-                  <FormErrorNotice message={error} />
-                  {doc.workflowVersion === 1 && (
-                    <div className="button-row">
-                      <button
-                        className="btn secondary"
-                        disabled={saveBusy || !canEdit}
-                        onClick={() => void saveDocument()}
-                      >
-                        Save label
-                      </button>
-                      <button
-                        className="btn secondary"
-                        onClick={() => setSection('Editor')}
-                      >
-                        Edit label
-                      </button>
-                      <button
-                        className="btn secondary"
-                        disabled={saveBusy}
-                        onClick={cancelEditor}
-                      >
-                        Cancel
-                      </button>
-                      {dirty && (
-                        <p role="status">
-                          Save your changes before printing. Review manually
-                          entered product text in the editor when changing
-                          products.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {sourceControls}
-                  <LabelSetControls
-                    document={doc}
-                    products={copies}
-                    parts={parts}
-                    setParts={(v) => {
-                      setParts(v)
-                      updatePrint({ parts: v })
-                      setRunIndex(0)
-                    }}
-                    order={order}
-                    setOrder={(v) => {
-                      setOrder(v)
-                      updatePrint({ order: v })
-                    }}
-                    runIndex={runIndex}
-                    setRunIndex={setRunIndex}
-                  />
-                  <LabelPrintOptions
-                    doc={runDesign || doc}
-                    printerProfiles={printerProfiles}
-                    selectedPrinter={selectedPrinter}
-                    printingMethod={printingMethod}
-                    setPrintingMethod={selectPrintingMethod}
-                    connected={connected}
-                    copies={copies}
-                    setCopies={(v) => {
-                      setCopies(v)
-                      updatePrint({ copies: v })
-                    }}
-                    layout={layout}
-                    setLayout={(v) => {
-                      setLayout(v)
-                      updatePrint({ layout: v })
-                    }}
-                    onManagePrinters={() => setSection('Label Settings')}
-                    onSaveMedia={
-                      canEdit
-                        ? async (profile) => {
-                            if (outputBusy.current)
-                              throw new Error('Wait for the current print action to finish.')
+                  <fieldset className="studio-print-required" disabled={busy || saveBusy}>
+                    {sourceControls()}
+                    <Control label="Number of labels">
+                      <input type="number" min="1" max="200" step="1" value={copies || ''} onChange={(event) => {
+                        const next = Number(event.target.value)
+                        setCopies(next)
+                        updatePrint({ copies: next })
+                      }} />
+                    </Control>
+                    <PrintProfileField profiles={printerProfiles} profile={selectedPrinter} method={printingMethod} onChange={selectPrintingMethod} />
+                  </fieldset>
+                  <div className="studio-print-tools">
+                    <Dialog>
+                      <DialogTrigger asChild><button className="btn secondary" type="button" disabled={busy}>Print settings</button></DialogTrigger>
+                      <DialogContent className="app-dialog studio-print-dialog">
+                        <DialogTitle>Print settings</DialogTitle>
+                        <DialogDescription>Source, output layout, media and printer setup for this label.</DialogDescription>
+                        {sourceControls(true)}
+                        <LabelSetControls
+                          document={doc}
+                          products={copies}
+                          parts={parts}
+                          setParts={(value) => {
+                            setParts(value)
+                            updatePrint({ parts: value })
+                            setRunIndex(0)
+                          }}
+                          order={order}
+                          setOrder={(value) => {
+                            setOrder(value)
+                            updatePrint({ order: value })
+                            setRunIndex(0)
+                          }}
+                          runIndex={runIndex}
+                          setRunIndex={setRunIndex}
+                        />
+                        <LabelPrintOptions
+                          compactSettings
+                          doc={runDesign || doc}
+                          printerProfiles={printerProfiles}
+                          selectedPrinter={selectedPrinter}
+                          printingMethod={printingMethod}
+                          setPrintingMethod={selectPrintingMethod}
+                          connected={connected}
+                          copies={copies}
+                          setCopies={setCopies}
+                          layout={layout}
+                          setLayout={(value) => {
+                            setLayout(value)
+                            updatePrint({ layout: value })
+                          }}
+                          onSaveMedia={canEdit ? async (profile) => {
+                            if (outputBusy.current) throw new Error('Wait for the current print action to finish.')
                             const id = profile.id || crypto.randomUUID()
-                            await request('labelPrinterProfile', {
-                              operation: 'save',
-                              profile: { ...profile, id },
-                            })
-                            if (current.current !== doc) return
+                            await request('labelPrinterProfile', { operation: 'save', profile: { ...profile, id } })
+                            if (current.current?.id !== doc.id) return
                             selectPrintingMethod(id)
-                            setStatus(
-                              doc.workflowVersion === 1
-                                ? 'Media settings saved. Save the label to keep this profile selected.'
-                                : 'Media settings saved and selected for this print session.',
-                            )
-                          }
-                        : undefined
-                    }
-                    onTestMedia={async (profile) => {
-                      await testPrinter(profile)
-                      setStatus(
-                        profile.method === 'qz'
-                          ? 'One test label submitted. Check the physical output.'
-                          : 'Test print dialog opened. Use one copy and check the physical output.',
-                      )
-                    }}
-                  />
-                  {sourcePrintBlock && <p className="warning-text" role="status">Printing blocked: {sourcePrintBlock}</p>}
-                  {printUsage.ingredients && <LabelMergeReview workspace={w} source={source} data={data} onStandard={canEdit ? standardOutput.standard : undefined} onStandardAll={canEdit ? standardOutput.standardAll : undefined} onOpenSource={canEdit ? onOpenSource : undefined} />}
-                  {standardOutput.value && <p>Using the selected standard format for this output only. <button type="button" className="btn secondary" onClick={standardOutput.reset}>Restore saved format</button></p>}
-                  {printUsage.allergens && <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={canEdit ? onReviewAllergens : undefined} onOpenSource={onOpenSource} onChangeBatchSource={canEdit ? () => document.querySelector<HTMLSelectElement>('[data-label-output-source]')?.focus() : undefined} />}
-                  <div className="studio-print-buttons">
-                    <button
-                      className="btn"
-                      disabled={busy || !canEdit || colorEditing || !!sourcePrintBlock}
-                      onClick={() => void output('print')}
-                    >
-                      <Printer size={18} />
-                      {busy
-                        ? 'Preparing…'
-                        : selectedPrinter?.method === 'qz'
-                          ? `Print to ${selectedPrinter.name}`
-                          : 'Print labels'}
-                    </button>
-                    <button
-                      className="btn secondary"
-                      disabled={busy || !canEdit || !!sourcePrintBlock}
-                      onClick={() => void output('pdf')}
-                    >
-                      <Download size={18} />
-                      Download PDF
-                    </button>
-                    <button
-                      className="btn secondary"
-                      disabled={busy || !canEdit || !!sourcePrintBlock}
-                      onClick={() => void output('png')}
-                    >
-                      <Download size={18} />
-                      Single PNG · 300 DPI
-                    </button>
+                            setStatus('Print profile saved and selected.')
+                          } : undefined}
+                          onTestMedia={async (profile) => {
+                            await testPrinter(profile)
+                            setStatus(profile.method === 'qz' ? 'One test label submitted.' : 'Test print dialog opened.')
+                          }}
+                        />
+                        <button className="btn secondary" type="button" disabled={busy || saveBusy || !canEdit || !source.id || !!sourcePrintBlock} onClick={() => void output('png')}>
+                          <Download size={16} /> Download PNG
+                        </button>
+                      </DialogContent>
+                    </Dialog>
+                    {data.allergenSelection && <Dialog>
+                      <DialogTrigger asChild><button className="btn secondary" type="button" disabled={busy}>Allergens</button></DialogTrigger>
+                      <DialogContent className="app-dialog studio-print-dialog">
+                        <DialogTitle>Label allergens</DialogTitle>
+                        <DialogDescription>Only checked allergens appear in the Contains statement.</DialogDescription>
+                        <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={canEdit ? onReviewAllergens : undefined} showHint={false} />
+                      </DialogContent>
+                    </Dialog>}
+                    {!!printWarnings.length && <Dialog>
+                      <DialogTrigger asChild><button className="text-button" type="button">Warnings ({printWarnings.length})</button></DialogTrigger>
+                      <DialogContent className="app-dialog studio-print-dialog">
+                        <DialogTitle>Print warnings</DialogTitle>
+                        <DialogDescription>These warnings do not prevent printing or exporting.</DialogDescription>
+                        <ul className="studio-print-warnings">{printWarnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul>
+                      </DialogContent>
+                    </Dialog>}
                   </div>
-                  <p className="studio-small-note">
-                    Fonts and graphics finish loading before the print dialog
-                    opens. Screen colors may not match printed colors.
-                  </p>
-                  {printCancel && <button type="button" className="btn secondary" onClick={() => printCancel.abort()}>Cancel preparation</button>}
-                  {status && <p className="studio-small-note" role="status">{status}</p>}
-                  {labelCheck}
+                  <FormErrorNotice message={error || sourcePrintBlock} reveal={false} />
                 </section>
-                <div className="studio-print-preview">
+                <div className="studio-print-preview" aria-label="Print preview">
                   {doc.format === 'front-back' && (
                     <PairedLabelPreview
                       document={doc}
                       data={data}
                       assets={assets}
+                      maxHeight={76}
                     />
                   )}
                   <span className="eyebrow">
                     {layout.mode === 'sheet'
                       ? 'Sheet preview'
-                      : 'Roll artwork preview · current print settings'}
+                      : 'Label preview'}
                   </span>
                   {layout.mode === 'sheet' ? (
                     <div
                       className="studio-sheet-preview"
                       style={{
                         aspectRatio: `${layout.pageWidth}/${layout.pageHeight}`,
+                        ['--print-preview-ratio' as string]: layout.pageWidth / layout.pageHeight,
                         padding: `${(layout.margin / layout.pageWidth) * 100}%`,
                         gap: `${(layout.gutter / layout.pageWidth) * 100}%`,
                         gridTemplateColumns: `repeat(${Math.max(1, Math.min(20, layout.columns))},1fr)`,
@@ -4139,7 +4058,7 @@ export function LabelStudio({
                         (_, i) => (
                           <LabelCanvas
                             key={i}
-                            document={editorDoc}
+                            document={runDesign || doc}
                             data={data}
                             assets={assets}
                             svgRef={i === 0 ? svgRef : undefined}
@@ -4151,6 +4070,7 @@ export function LabelStudio({
                     <RollArtworkPreview
                       design={runDesign || doc}
                       profile={selectedPrinter}
+                      compact
                     >
                       <LabelCanvas
                         document={{
@@ -4170,6 +4090,17 @@ export function LabelStudio({
                     pages
                   </p>
                 </div>
+                <div className="studio-print-actions" aria-label="Label output actions">
+                  <button className="btn" type="button" disabled={busy || saveBusy || !canEdit || colorEditing || !source.id || !!sourcePrintBlock} onClick={() => void output('print')}>
+                    <Printer size={16} /> Print
+                  </button>
+                  <button className="btn secondary" type="button" disabled={busy || saveBusy || !canEdit || !source.id || !!sourcePrintBlock} onClick={() => void output('pdf')}>
+                    <Download size={16} /> Download PDF
+                  </button>
+                  {doc.workflowVersion === 1 && <button className="btn secondary" type="button" disabled={saveBusy || busy || !canEdit || !source.id} onClick={() => void saveDocument()}>Save label</button>}
+                  {printCancel && <button className="text-button" type="button" onClick={() => printCancel.abort()}>Cancel preparation</button>}
+                </div>
+                {status && <p className="studio-print-status studio-small-note" role="status">{status}</p>}
               </div>
             ) : (
               <div className="calm-empty">
@@ -4192,7 +4123,6 @@ export function LabelStudio({
               initialRunId={initialAssortmentRunId}
               onWorkspace={onWorkspace}
               onReviewAllergens={onReviewAllergens}
-              onOpenSource={onOpenSource}
             />
           )}
           {section === 'Label Settings' && (

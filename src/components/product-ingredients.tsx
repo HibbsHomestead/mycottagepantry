@@ -10,7 +10,8 @@ import {
   type SupplierLabelSource,
 } from '@/lib/supplier-label-source'
 import './product-ingredients.css'
-import { IngredientModeReview, LabelSourceAllergenReview, ProductAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { IngredientModeReview, LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { combinedAllergens, containsStatement } from '@/lib/label-ingredient-review'
 
 const recipeUrl = (id: string) =>
   `/oven?recipe=${encodeURIComponent(id)}#Recipes`
@@ -36,6 +37,10 @@ function issueCount(section: ProductIngredientSection): number {
       0,
     )
   )
+}
+
+function sectionAllergens(section: ProductIngredientSection): string[] {
+  return section.children ? combinedAllergens(section.children.map(sectionAllergens)) : section.data?.allergens || []
 }
 
 export function ProductIngredients(props: Props) {
@@ -67,9 +72,10 @@ export function ProductIngredients(props: Props) {
         </p>
       )}
       <SourceDetails section={section} props={props} />
-      {section.data?.ingredientMerge && <IngredientModeReview preview={section.data.ingredientMerge} change={props.onIngredientOptionsChange} />}
+      {section.children && <p><strong>Combined allergens</strong> — {containsStatement(sectionAllergens(section)) || 'None declared'}</p>}
+      {section.data?.ingredientMerge && <IngredientModeReview preview={section.data.ingredientMerge} value={product.labelIngredientMode} change={props.onIngredientOptionsChange} />}
       {onSupplierChange && product.workflow === 'resale' && (
-        <SupplierSourceFields product={product} change={onSupplierChange} />
+        <details><summary>Advanced · Manufacturer source</summary><SupplierSourceFields product={product} change={onSupplierChange} /></details>
       )}
     </section>
   )
@@ -92,11 +98,7 @@ function SourceDetails({
   const { data, issues, recipe, product, children } = section
   const [copyStatus, setCopyStatus] = useState('')
   const statement = data?.values['recipe.ingredients']
-  const allergens = data?.values['recipe.allergens']
   const supplier = data?.supplierLabelSource
-  const needsAllergenReview = issues.includes(
-    'Allergen information not confirmed.',
-  )
   const sourceIssues = Object.entries(data?.sourceRecords || {}).flatMap(
     ([warning, source]) => {
       if (
@@ -212,39 +214,7 @@ function SourceDetails({
           <small role="status">{copyStatus}</small>
         </div>
       )}
-      {data && (
-        <div>
-          <h4>
-            {needsAllergenReview
-              ? 'Allergen information · needs review'
-              : 'Reviewed allergen source information'}
-          </h4>
-          {allergens && (
-            <p className="product-ingredients-statement">{allergens}</p>
-          )}
-          {data.values['recipe.allergenAdvisory'] && !supplier && <p>{data.values['recipe.allergenAdvisory']}</p>}
-          {!allergens && !needsAllergenReview && (
-            <p>
-              No explicit “contains” declaration recorded. This does not mean
-              allergen-free.
-            </p>
-          )}
-          {data.sourceAllergenStatements?.contains
-            .filter((entry) => entry !== supplier?.contains)
-            .map((entry) => (
-              <p key={entry}>Supplier declaration: {entry}</p>
-            ))}
-          {data.sourceAllergenStatements?.advisories.map((entry) => (
-            <p key={entry}>Supplier advisory: {entry}</p>
-          ))}
-        </div>
-      )}
-      {data && product && !props.isDraft && <LabelSourceAllergenReview workspace={workspace} source={{ kind: 'product', id: product.id }} data={data} mutate={props.onReviewAllergens} actionLabel="Major allergen review" onOpenSource={onReviewProduct ? (_, item) => { if (item) onReviewProduct(item) } : undefined} />}
-      {data?.allergenReview?.status === 'confirmed' && product && <ProductAllergenReview
-        key={`${product.id}:${product.allergenReview?.reviewedAt || ''}:${JSON.stringify(data.allergenReview.source)}`}
-        review={data.allergenReview} product={product}
-        mutate={section.quantity || props.isDraft ? undefined : props.onReviewAllergens}
-      />}
+      {data && product && !props.isDraft && <LabelSourceAllergenReview workspace={workspace} source={{ kind: 'product', id: product.id }} data={data} mutate={props.onReviewAllergens} />}
       {lines.length > 0 && (
         <details>
           <summary>Recipe breakdown · internal quantities</summary>

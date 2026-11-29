@@ -1,12 +1,9 @@
-import { ingredientOverflowMessage } from '@/lib/label-studio'
-import { FormErrorNotice } from './form-error-notice'
-import { LabelMergeReview, LabelSourceAllergenReview, useLabelStandardOutput, type ReviewMutation } from './label-ingredient-review'
-import { checkLabelSet, labelOutputIssues } from '@/lib/label-check'
+import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { checkLabelSet, labelOutputIssues, printWarning } from '@/lib/label-check'
 import {
   labelSide,
   labelSides,
   labelSetPlan,
-  labelRunDeclarations,
   validateLabelRunContent,
   type LabelSide,
 } from '@/lib/label-sets'
@@ -73,7 +70,6 @@ export function LabelPreviewDialog({
   onCreateLabel,
   labelId,
   onReviewAllergens,
-  onOpenSource,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -86,7 +82,6 @@ export function LabelPreviewDialog({
   onEditLabel: (labelId: string) => void
   onCreateLabel: () => void
   onReviewAllergens?: ReviewMutation
-  onOpenSource?: (kind: string, item?: Item) => void
 }) {
   const initialAssignment = assignedLabel(w, product, labelId)
   const initialDocument =
@@ -111,7 +106,6 @@ export function LabelPreviewDialog({
   const [printingMethod, setPrintingMethod] = useState(
     initialDocument?.printSettings?.printingMethod || 'browser',
   )
-  const [reviewed, setReviewed] = useState(false)
   const [busy, setBusy] = useState(false)
   const printBusy = useRef(false)
   const [printCancel, setPrintCancel] = useState<AbortController>()
@@ -157,10 +151,9 @@ export function LabelPreviewDialog({
         : { kind: 'product', id: product.id },
     [product.id, doc],
   )
-  const standardOutput = useLabelStandardOutput(JSON.stringify([open, doc?.id, doc?.revision, source]))
   const data = useMemo(
-    () => resolveLabelData(w, source, brand, doc?.ingredientMerge, standardOutput.value),
-    [w, source, brand, doc, standardOutput.value],
+    () => resolveLabelData(w, source, brand, doc?.ingredientMerge),
+    [w, source, brand, doc],
   )
   const assets = useMemo(
     () => withLibraryArtwork(w.graphic_assets),
@@ -209,7 +202,6 @@ export function LabelPreviewDialog({
   let runDocument = doc
   let runCopies = copies
   let firstRunSide = 'front'
-  let printUsage = { ingredients: false, allergens: false }
   let outputIssues = issues
   if (doc) {
     try {
@@ -220,11 +212,9 @@ export function LabelPreviewDialog({
         runDocument = run.document
         runCopies = run.sequence.length
         firstRunSide = run.sequence[0]
-        printUsage = labelRunDeclarations(doc, data, run.sequence)
         outputIssues = labelOutputIssues(doc, data, run.sequence, validation.checks)
         validateLabelRunContent(doc, data, run.sequence)
       } else {
-        printUsage = labelRunDeclarations(doc, data, ['front'])
         outputIssues = labelOutputIssues(doc, data, ['front'], validation.checks)
         validateLabelRunContent(doc, data, ['front'])
       }
@@ -251,8 +241,6 @@ export function LabelPreviewDialog({
                 layout,
                 selectedPrinter,
                 printingMethod,
-                issues: outputIssues,
-                reviewed,
               })
             : null)
 
@@ -363,7 +351,6 @@ export function LabelPreviewDialog({
       setZoom(1)
       setStatus('')
       setError('')
-      setReviewed(false)
     }
     onOpenChange(next)
   }
@@ -431,14 +418,11 @@ export function LabelPreviewDialog({
         type: 'print',
         doc,
         source,
-        standardIngredientOutput: standardOutput.value,
         brandId,
         copies,
         layout,
         selectedPrinter,
         printingMethod,
-        issues: outputIssues,
-        reviewed,
         customFonts,
         parts,
         order,
@@ -708,13 +692,7 @@ export function LabelPreviewDialog({
                 runIndex={runIndex}
                 setRunIndex={setRunIndex}
               />
-              <FormErrorNotice
-                message={
-                  outputIssues.some((i) => i.includes(ingredientOverflowMessage))
-                    ? ingredientOverflowMessage
-                    : ''
-                }
-              />
+              {!!outputIssues.filter(printWarning).length && <details><summary>Print warnings</summary><ul>{outputIssues.filter(printWarning).map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul></details>}
               <LabelPrintOptions
                 doc={runDocument || doc}
                 printerProfiles={printerProfiles}
@@ -727,16 +705,6 @@ export function LabelPreviewDialog({
                 layout={layout}
                 setLayout={setLayout}
               />
-              {outputIssues.length > 0 && (
-                <label className="studio-review">
-                  <input
-                    type="checkbox"
-                    checked={reviewed}
-                    onChange={(e) => setReviewed(e.target.checked)}
-                  />
-                  I reviewed these warnings and the final label.
-                </label>
-              )}
               <p className="studio-small-note">
                 Match your printer paper size and use actual size / 100%
                 scaling. Set driver copies to 1: the document already contains
@@ -749,9 +717,7 @@ export function LabelPreviewDialog({
               Printing blocked: {printBlocked}
             </p>
           )}
-          {printUsage.ingredients && <LabelMergeReview workspace={w} source={source} data={data} onStandard={canEdit ? standardOutput.standard : undefined} onStandardAll={canEdit ? standardOutput.standardAll : undefined} onOpenSource={canEdit ? onOpenSource : undefined} />}
-          {standardOutput.value && <p>Using the selected standard format for this output only. <button type="button" className="btn secondary" onClick={standardOutput.reset}>Restore saved format</button></p>}
-          {printUsage.allergens && <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={canEdit ? onReviewAllergens : undefined} onOpenSource={onOpenSource} onChangeBatchSource={canEdit && doc ? () => onEditLabel(doc.id) : undefined} />}
+          <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={canEdit ? onReviewAllergens : undefined} showHint={false} />
         </div>
       </div>
     )
@@ -788,7 +754,6 @@ export function LabelPreviewDialog({
                   selected?.printSettings?.printingMethod || 'browser',
                 )
                 setRunIndex(0)
-                setReviewed(false)
                 setStatus('')
                 setError('')
               }}
