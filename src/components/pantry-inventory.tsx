@@ -275,7 +275,6 @@ export function PantryInventory({
             onView?.(next)
           }}
         />
-        {actions}
         <label className="search-field">
           <Search size={18} />
           <span className="sr-only">Search pantry</span>
@@ -285,21 +284,6 @@ export function PantryInventory({
             placeholder="Search your pantry…"
           />
         </label>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="btn secondary">
-              <SlidersHorizontal size={17} />
-              Filter
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="workspace-menu">
-            {[...tabs, 'Expired'].map((t) => (
-              <DropdownMenuItem key={t} onSelect={() => setFilter(t)}>
-                {t}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
         <div className="inventory-order-controls">
           {workspace && onCategorySettings && (
             <SectionCategoryTools
@@ -344,6 +328,22 @@ export function PantryInventory({
             {sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending'}
           </button>
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button className="btn secondary">
+              <SlidersHorizontal size={17} />
+              Filter
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="workspace-menu">
+            {[...tabs, 'Expired'].map((t) => (
+              <DropdownMenuItem key={t} onSelect={() => setFilter(t)}>
+                {t}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {actions}
         <span className="muted item-count">{rows.length} items</span>
       </div>
       {labelSelection?.active && (

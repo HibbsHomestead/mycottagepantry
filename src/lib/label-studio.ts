@@ -1000,6 +1000,9 @@ export function elementVisible(e: LabelElement, data: LabelData) {
     (e.condition !== 'allergens' || !!data.allergens.length)
   )
 }
+export function labelTextElementName(element: LabelElement) {
+  return element.binding || element.text.trim().replace(/\s+/g, ' ').slice(0, 48) || 'Blank text'
+}
 export function measureLabelText(e: LabelElement, text: string) {
   const f = labelFonts.find((f) => f.name === e.font),
     key = f

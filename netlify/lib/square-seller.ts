@@ -21,12 +21,18 @@ const env = (key: string) =>
   process.env[key] || globalThis.Netlify?.env?.get(key) || ''
 export function sellerConfig(environment: SquareEnvironment) {
   const prefix = `SQUARE_${environment.toUpperCase()}_`
-  const id = env(prefix + 'APPLICATION_ID'),
-    secret = env(prefix + 'APPLICATION_SECRET')
+  const idName = prefix + 'APPLICATION_ID',
+    secretName = prefix + 'APPLICATION_SECRET',
+    id = env(idName).trim(),
+    secret = env(secretName).trim()
+  const missing = [!id && idName, !secret && secretName].filter(Boolean)
   return {
     id,
     secret,
-    ready: !!(id && secret),
+    ready: !missing.length,
+    setupError: missing.length
+      ? `Square ${environment} setup is missing Netlify Functions configuration: ${missing.join(', ')}. Contact support.`
+      : null,
     base:
       environment === 'sandbox'
         ? 'https://connect.squareupsandbox.com'
@@ -39,9 +45,7 @@ export function sellerConfig(environment: SquareEnvironment) {
 function key(environment: SquareEnvironment) {
   const c = sellerConfig(environment)
   if (!c.ready)
-    throw new Error(
-      'Square connection is not available yet. Contact support.',
-    )
+    throw new Error('Square connection is not available yet. Contact support.')
   return createHash('sha256')
     .update('cottage-pantry:seller-sales:v1:' + c.secret)
     .digest()
@@ -195,9 +199,11 @@ export async function saveSeller(
   )
 }
 export function sellerView(data: any, environment: SquareEnvironment) {
+  const config = sellerConfig(environment)
   return {
     environment,
-    configured: sellerConfig(environment).ready,
+    configured: config.ready,
+    setupError: config.setupError,
     status: data.status || 'not_connected',
     merchantId: data.merchantId || null,
     merchantName: data.merchantName || null,

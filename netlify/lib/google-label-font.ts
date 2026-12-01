@@ -18,10 +18,14 @@ export async function fetchGoogleFontFace(
     headers: { 'User-Agent': 'Mozilla/5.0' },
     signal: AbortSignal.timeout(15000),
     redirect: 'error',
+  }).catch(() => {
+    throw new Error(
+      `The Google Fonts catalog request for weight ${variant} did not complete. Retry or choose a bundled font.`,
+    )
   })
   if (!response.ok)
     throw new Error(
-      `Google Fonts could not load ${font.name}. Choose a bundled font or try again.`,
+      `Google Fonts returned HTTP ${response.status} for ${font.name} at weight ${variant}. Choose a bundled font or retry.`,
     )
   const css = await response.text()
   const match = css.match(
@@ -37,14 +41,28 @@ export async function fetchGoogleFontFace(
   const face = await fetcher(url, {
     signal: AbortSignal.timeout(20000),
     redirect: 'error',
-  })
-  if (!face.ok || Number(face.headers.get('content-length')) > 20000000)
+  }).catch(() => {
     throw new Error(
-      `The print font for ${font.name} is unavailable or too large.`,
+      `The Google Fonts file request for weight ${variant} did not complete. Retry or choose a bundled font.`,
     )
+  })
+  if (!face.ok)
+    throw new Error(
+      `The Google Fonts file request for weight ${variant} returned HTTP ${face.status}.`,
+    )
+  if (Number(face.headers.get('content-length')) > 20000000)
+    throw new Error('The print font exceeds the 20 MB embedding limit.')
   const bytes = new Uint8Array(await face.arrayBuffer())
-  if (bytes.length > 20000000) throw new Error('The print font is too large.')
-  const parsed = fontkit.create(bytes)
+  if (bytes.length > 20000000)
+    throw new Error('The print font exceeds the 20 MB embedding limit.')
+  let parsed: ReturnType<typeof fontkit.create>
+  try {
+    parsed = fontkit.create(bytes)
+  } catch {
+    throw new Error(
+      'Google Fonts returned font data that could not be decoded.',
+    )
+  }
   if (!parsed.unitsPerEm || !parsed.characterSet.length)
     throw new Error('The print font could not be validated.')
   // Restricted embedding flags must never be ignored, even for a catalog font.
@@ -68,7 +86,7 @@ export async function fetchGoogleFontFace(
 export async function loadGoogleFontFace(key: string) {
   if (!resolveFontFace(key) || !key.startsWith('google-'))
     throw new Error('Unsupported Google font.')
-  const store = getStore('google-label-fonts')
+  const store = getStore({ name: 'google-label-fonts', consistency: 'strong' })
   const cached = await store.get('v1/' + key, { type: 'arrayBuffer' })
   if (cached) return new Uint8Array(cached)
   const bytes = await fetchGoogleFontFace(key)

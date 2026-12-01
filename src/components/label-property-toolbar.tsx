@@ -98,13 +98,11 @@ export function LabelTextToolbar({
   element,
   fontPicker,
   colorPicker,
-  supportsBold,
   onPatch,
 }: {
   element: LabelElement
   fontPicker: ReactNode
   colorPicker: ReactNode
-  supportsBold: boolean
   onPatch: (patch: Partial<LabelElement>) => void
 }) {
   const isText = element.type === 'text'
@@ -129,11 +127,8 @@ export function LabelTextToolbar({
       <div className="studio-tool-row">
         <div className="studio-tool-group" role="group" aria-label="Text style">
           <StudioToolButton
-            label={
-              supportsBold ? 'Bold' : 'Bold (this font has one print weight)'
-            }
+            label="Bold"
             active={isText && element.bold}
-            disabled={!supportsBold}
             onClick={() => onPatch({ bold: !element.bold })}
           >
             <Bold size={16} />

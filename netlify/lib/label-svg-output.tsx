@@ -21,6 +21,7 @@ import {
   elementAssetId,
   elementVisible,
   labelTextRuns,
+  labelTextElementName,
   type LabelData,
   type LabelDocument,
 } from '../../src/lib/label-studio'
@@ -32,7 +33,11 @@ import {
   validateSheet,
   type SheetLayout,
 } from '../../src/lib/label-print-layout'
-import type { LabelFont } from '../../src/lib/label-font-catalog'
+import {
+  fontFaceKey,
+  labelFontFailure,
+  type LabelFont,
+} from '../../src/lib/label-font-catalog'
 import type { Item } from '../../src/lib/domain'
 
 export async function exportCalibrationPdf(profile: PrinterProfile) {
@@ -84,62 +89,69 @@ export async function exportSvgLabelPdf(
   for (const document of documents) {
     const key = JSON.stringify(document)
     if (images.has(key)) continue
-    const fontKeys = new Set<string>()
+    const fontKeys = new Map<string, { name: string; element: string }>()
     for (const element of document.elements.filter(
       (e) => e.type === 'text' && elementVisible(e, data),
     )) {
       for (const run of labelTextRuns(element, data)) {
         const name = run.font
         const font = available.find((f) => f.name === name)
+        if (!run.text) continue
+        const elementName = labelTextElementName(element)
         if (!font)
           throw new Error(
-            `Font “${name}” is unavailable. No substitute is exported.`,
+            labelFontFailure(
+              name,
+              elementName,
+              'This font is not in the oven’s library.',
+            ),
           )
-        fontKeys.add(
-          font.file +
-            ((run.bold ?? element.bold) && font.weights.includes(700)
-              ? '-bold'
-              : ''),
-        )
+        fontKeys.set(fontFaceKey(font, run.bold ?? element.bold), {
+          name,
+          element: elementName,
+        })
       }
     }
     const fontNames = new Map<string, string>()
     const fontBuffers = await Promise.all(
-      [...fontKeys].map(async (key) => {
-        const bytes = Buffer.from(await loaders.font(key))
-        if (
-          bytes.length < 4 ||
-          !(
-            bytes.readUInt32BE(0) === 0x00010000 ||
-            bytes.toString('ascii', 0, 4) === 'OTTO'
+      [...fontKeys].map(async ([key, { name, element }]) => {
+        try {
+          const bytes = Buffer.from(await loaders.font(key))
+          if (
+            bytes.length < 4 ||
+            !(
+              bytes.readUInt32BE(0) === 0x00010000 ||
+              bytes.toString('ascii', 0, 4) === 'OTTO'
+            )
           )
-        )
+            throw new Error(
+              'This PDF renderer needs a TTF or OTF font. Your design is preserved; use browser printing or PNG for uploaded WOFF/WOFF2 fonts.',
+            )
+          const face = fontkit.create(bytes)
+          const alias = available.find(
+            (f) => key === f.file || key === f.file + '-bold',
+          )?.name
+          if (!face.familyName)
+            throw new Error('The selected font has no usable family metadata.')
+          if (alias) {
+            fontNames.set(alias, face.familyName)
+            const metrics: Record<string, number> = {}
+            for (const code of face.characterSet)
+              metrics[String(code)] =
+                face.glyphForCodePoint(code).advanceWidth / face.unitsPerEm
+            metrics.__ascent =
+              Math.max(face.ascent, face.bbox.maxY) / face.unitsPerEm
+            metrics.__descent =
+              Math.max(-face.descent, -face.bbox.minY) / face.unitsPerEm
+            labelFontMetrics[alias + (key.endsWith('-bold') ? '-bold' : '')] ||=
+              metrics
+          }
+          return bytes
+        } catch (error) {
           throw new Error(
-            'This PDF renderer needs a TTF or OTF font. Your design is preserved; use browser printing or PNG for uploaded WOFF/WOFF2 fonts.',
+            labelFontFailure(name, element, (error as Error).message),
           )
-        const face = fontkit.create(bytes)
-        const alias = available.find(
-          (f) => key === f.file || key === f.file + '-bold',
-        )?.name
-        if (!face.familyName)
-          throw new Error(
-            'The selected font has no usable family metadata.',
-          )
-        if (alias) {
-          fontNames.set(alias, face.familyName)
-          const metrics: Record<string, number> = {}
-          for (const code of face.characterSet)
-            metrics[String(code)] =
-              face.glyphForCodePoint(code).advanceWidth / face.unitsPerEm
-          metrics.__ascent =
-            Math.max(face.ascent, face.bbox.maxY) / face.unitsPerEm
-          metrics.__descent =
-            Math.max(-face.descent, -face.bbox.minY) / face.unitsPerEm
-          labelFontMetrics[
-            alias + (key.endsWith('-bold') ? '-bold' : '')
-          ] ||= metrics
         }
-        return bytes
       }),
     )
     const inlined: Item[] = []
@@ -165,17 +177,12 @@ export async function exportSvgLabelPdf(
     )
     const xml = load(markup, { xml: true })
     xml('[font-family]').each((_, node) => {
-      const name = (xml(node).attr('font-family') || '').replace(
-        /^"|"$/g,
-        '',
-      )
+      const name = (xml(node).attr('font-family') || '').replace(/^"|"$/g, '')
       if (fontNames.has(name))
         xml(node).attr('font-family', JSON.stringify(fontNames.get(name)))
     })
     const svg = xml.xml()
-    const fontDirectory = await mkdtemp(
-      join(tmpdir(), 'cottage-label-fonts-'),
-    )
+    const fontDirectory = await mkdtemp(join(tmpdir(), 'cottage-label-fonts-'))
     try {
       const fontFiles = await Promise.all(
         fontBuffers.map(async (bytes, i) => {
@@ -225,8 +232,7 @@ export async function exportSvgLabelPdf(
           first.height -
           (sheet
             ? layout.margin +
-              Math.floor(i / layout.columns) *
-                (first.height + layout.gutter)
+              Math.floor(i / layout.columns) * (first.height + layout.gutter)
             : 0) -
           (layout.offsetY || 0),
         width: first.width,

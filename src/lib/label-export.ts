@@ -1,8 +1,8 @@
 import { labelFontMetrics } from './label-font-metrics'
 import { withLibraryArtwork } from './artwork-library'
 import { effectiveFill } from './label-colors'
-import { assetPng } from './label-client-export'
-import { type LabelFont, fontFileUrl } from './label-font-catalog'
+import { assetPng, fetchLabelFont } from './label-client-export'
+import { type LabelFont, labelFontFailure } from './label-font-catalog'
 import {
   PDFDocument,
   rgb,
@@ -33,6 +33,7 @@ import {
   labelTextBaseline,
   fitIngredientText,
   labelTextRuns,
+  labelTextElementName,
   type LabelDocument,
   type LabelData,
 } from './label-studio'
@@ -80,25 +81,21 @@ export async function exportLabelPdf(
   for (const e of d.elements.filter((e) => elementVisible(e, data))) {
     if (e.type === 'image' && e.binding && !elementAssetId(e, data)) continue
     if (e.type === 'text') {
-      for (const run of labelTextRuns(e, data)) {
+      const runs = labelTextRuns(e, data)
+      if (!runs.some((run) => run.text.trim())) continue
+      for (const run of runs) {
         const name = run.font
         const f = availableFonts.find((f) => f.name === name)
-        if (!f)
-          throw new Error(
-            `Font “${name}” is unavailable. Upload the authorized font before exporting; no substitute is exported.`,
-          )
+        if (!run.text) continue
+        if (!f) throw new Error(labelFontFailure(name, labelTextElementName(e), 'This font is not in the oven’s library.'))
         const suffix =
           (run.bold ?? e.bold) && f.weights.includes(700) ? '-bold' : ''
         const key = f.file + suffix
-        if (!fonts.has(key)) {
+        if (!fonts.has(key)) try {
           const bytes = loaders
             ? await loaders.font(key)
             : await (async () => {
-                const r = await fetch(fontFileUrl(key))
-                if (!r.ok)
-                  throw new Error(
-                    `The print font for ${f.name} could not be loaded. Choose a bundled font or try again; no substitute is exported.`,
-                  )
+                const r = await fetchLabelFont(key)
                 return new Uint8Array(await r.arrayBuffer())
               })()
           const face = fontkit.create(bytes)
@@ -114,6 +111,8 @@ export async function exportLabelPdf(
             Math.max(-face.descent, -face.bbox.minY) / face.unitsPerEm
           labelFontMetrics[name + (suffix ? '-bold' : '')] ||= metrics
           fonts.set(key, await pdf.embedFont(bytes, { subset: true }))
+        } catch (error) {
+          throw new Error(labelFontFailure(name, labelTextElementName(e), (error as Error).message))
         }
       }
     }
@@ -248,7 +247,7 @@ export async function exportLabelPdf(
               f.file + (bold && f.weights.includes(700) ? '-bold' : ''),
             )!
           }
-          const lines = labelTextLines(
+          const lines = labelTextRuns(e, data).some((run) => run.text.trim()) ? labelTextLines(
               e,
               data,
               source.autoFit
@@ -261,7 +260,7 @@ export async function exportLabelPdf(
                       0,
                     ) +
                     Math.max(0, Array.from(text).length - 1) * e.letterSpacing,
-            ),
+            ) : [],
             lineHeight = e.fontSize * e.lineHeight,
             total = lines.length * lineHeight
           const start =
@@ -313,7 +312,7 @@ export async function exportLabelPdf(
             for (const run of line) {
               const font = face(run.font, run.bold ?? e.bold)
               const outline =
-                run.bold &&
+                (run.bold ?? e.bold) &&
                 !availableFonts
                   .find((f) => f.name === run.font)
                   ?.weights.includes(700)

@@ -1137,25 +1137,37 @@
   font-size: max(var(--interface-text-min, 0px), 11px);
   color: var(--muted);
 }
+[data-radix-popper-content-wrapper]:has(> .font-library) {
+  transform: none !important;
+  min-width: 0 !important;
+}
 .font-library {
-  width: min(520px, calc(100vw - 24px));
-  max-height: min(800px, 90dvh);
+  position: fixed;
+  width: min(344px, calc(100vw - 16px));
+  max-height: 60dvh;
+  max-width: calc(100vw - 16px);
+  overflow: clip;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 7px;
   background: var(--card);
   color: var(--foreground);
-  padding: 16px;
-  border-radius: 16px;
+  padding: 10px;
+  border-radius: 12px;
   z-index: 100;
+  animation: none !important;
+}
+.font-library:not([style*='height']) {
+  visibility: hidden;
 }
 .font-search {
   display: flex;
+  flex: none;
   gap: 8px;
   align-items: center;
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px 12px;
+  padding: 2px 8px;
 }
 .font-search input {
   width: 100%;
@@ -1165,82 +1177,98 @@
   min-height: 28px;
 }
 .font-filters {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  max-height: 100px;
-  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: none;
+  gap: 4px;
 }
 .font-filters button {
-  padding: 6px 10px;
+  padding: 3px 2px;
   border-radius: 20px;
   background: var(--surface-soft);
   font-size: max(var(--interface-text-min, 0px), 12px);
-  min-height: 32px;
+  min-height: 30px;
 }
 .font-filters button[aria-pressed='true'] {
   background: var(--primary);
   color: var(--primary-foreground, var(--primary-ink));
 }
-.font-preview {
-  padding: 12px;
-  background: var(--surface-soft);
-  border-radius: 10px;
-}
-.font-preview p {
-  font-size: 28px;
-  margin: 8px 0;
-  overflow-wrap: anywhere;
-  max-height: 100px;
-  overflow: auto;
-}
-.font-preview small,
 .font-option small {
-  font-family: system-ui, sans-serif;
-  font-size: max(var(--interface-text-min, 0px), 11px);
+  margin-inline-start: auto;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 1px 5px;
+  white-space: nowrap;
+  font-size: max(var(--interface-text-min, 0px), 10px);
   color: var(--muted);
 }
 .font-library-list {
-  overflow: auto;
-  min-height: 120px;
-  max-height: 310px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
   overscroll-behavior: contain;
 }
 .font-library-row {
+  position: relative;
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--border);
-  min-height: 105px;
 }
 .font-option {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  text-align: left;
-  padding: 12px;
-  min-width: 0;
-}
-.font-option > span:first-child {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: max(var(--interface-text-min, 0px), 16px);
+  gap: 6px;
+  flex: 1;
+  text-align: left;
+  padding: 4px 6px;
+  min-width: 0;
+  min-height: 35px;
 }
-.font-sample {
-  font-size: 24px;
+.font-option > span:first-child {
+  font-size: max(var(--interface-text-min, 0px), 15px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.font-option[aria-pressed='true'] {
+.font-option[aria-pressed='true'], .font-option[data-active='true'], .font-option:hover {
   background: var(--surface-soft);
   border-radius: 8px;
 }
 .font-favorite {
-  padding: 12px;
+  display: grid;
+  place-items: center;
   color: var(--primary);
-  min-width: 44px;
-  min-height: 44px;
+  width: 36px;
+  height: 36px;
+}
+.font-row-actions .font-license-link {
+  position: absolute;
+  right: 34px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11px;
+  color: var(--primary);
+  opacity: 0;
+  pointer-events: none;
+}
+.font-row-actions:hover .font-license-link, .font-row-actions:focus-within .font-license-link {
+  opacity: 1;
+  pointer-events: auto;
+}
+.font-upload-link {
+  flex: none;
+  align-self: start;
+  padding: 3px 5px;
+  color: var(--primary);
+  text-decoration: underline;
+}
+.font-empty {
+  padding: 6px;
+  color: var(--muted);
 }
 .font-library button:focus-visible,
 .font-picker-trigger:focus-visible {

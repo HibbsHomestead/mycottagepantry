@@ -91,7 +91,7 @@ export default async (request: Request) => {
         throw new RegistrationError(
           503,
           "SQUARE_NOT_CONFIGURED",
-          "Square connection is not available yet. Contact support.",
+          config.setupError!,
         );
       }
       stage = "schema";
@@ -208,10 +208,6 @@ export default async (request: Request) => {
       if (input.action === "connect") {
         if (member.role !== "Owner")
           throw new Error("The business Owner must authorize Square.");
-        if (!config.ready)
-          throw new Error(
-            "Square connection is not available yet. Contact support.",
-          );
         const state = randomBytes(32).toString("base64url"),
           browser = randomBytes(32).toString("base64url");
         data.oauth = {
@@ -403,6 +399,12 @@ export function squareUtcInput(local: unknown, legacy: unknown): string {
 }
 export function squareManagementFailure(error: unknown, stage: string) {
   const e = error as { status?: number; code?: string; message?: string };
+  if (
+    stage === "configuration" &&
+    error instanceof RegistrationError &&
+    error.code === "SQUARE_NOT_CONFIGURED"
+  )
+    return { status: 503, code: error.code, message: error.message };
   if (stage === "session" && e.status === 401)
     return {
       status: 401,
@@ -427,20 +429,19 @@ export function squareManagementFailure(error: unknown, stage: string) {
       409,
       "Choose your business before managing Square.",
     ],
-    SQUARE_NOT_CONFIGURED: [
-      503,
-      "Square connection is not available yet. Contact support.",
-    ],
   };
   if (e.code && known[e.code]) {
     const [status, message] = known[e.code];
     return { status, code: e.code, message };
   }
-  if (["42P01", "42703"].includes(e.code || ""))
+  if (stage === "schema" && ["42P01", "42703"].includes(e.code || ""))
     return {
       status: 503,
       code: "SQUARE_SCHEMA_UNAVAILABLE",
-      message: "Square connection setup is incomplete. Contact support.",
+      message:
+        e.code === "42P01"
+          ? "Square connection storage is missing from this deployment’s database. Contact support to verify the seller-connection schema before connecting."
+          : "Square connection storage is missing a required database column. Contact support to verify the seller-connection schema before connecting.",
     };
   if (
     ["request", "management"].includes(stage) &&

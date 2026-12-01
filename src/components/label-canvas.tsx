@@ -180,6 +180,7 @@ export function LabelCanvas({
   data,
   assets = [],
   selected,
+  additionalSelected = [],
   select,
   svgRef,
   editor = false,
@@ -192,6 +193,7 @@ export function LabelCanvas({
   data: LabelData
   assets?: Item[]
   selected?: string
+  additionalSelected?: string[]
   select?: (id: string) => void
   svgRef?: RefObject<SVGSVGElement | null>
   editor?: boolean
@@ -324,6 +326,7 @@ export function LabelCanvas({
                       style={{
                         fontKerning: 'none',
                         fontVariantLigatures: 'none',
+                        fontSynthesisWeight: 'none',
                       }}
                       fontSize={e.fontSize}
                       fontWeight={
@@ -380,7 +383,7 @@ export function LabelCanvas({
                               // same small outline in SVG/PNG/PDF instead of relying on
                               // renderer-specific synthetic bold support.
                               stroke={
-                                run.bold &&
+                                (run.bold ?? e.bold) &&
                                 !labelFonts
                                   .find((f) => f.name === run.font)
                                   ?.weights.includes(700)
@@ -388,7 +391,7 @@ export function LabelCanvas({
                                   : undefined
                               }
                               strokeWidth={
-                                run.bold &&
+                                (run.bold ?? e.bold) &&
                                 !labelFonts
                                   .find((f) => f.name === run.font)
                                   ?.weights.includes(700)
@@ -479,6 +482,11 @@ export function LabelCanvas({
               </g>
             )
           })}
+        {editor && d.elements.filter((entry) => additionalSelected.includes(entry.id) && elementVisible(entry, data)).map((entry) => (
+          <rect key={entry.id} data-editor-only="true" data-text-selection={entry.id} pointerEvents="none"
+            transform={`translate(${entry.x} ${entry.y}) rotate(${entry.rotation})`}
+            width={entry.width} height={entry.height} fill="none" stroke="#8d3d77" strokeDasharray="3 2" />
+        ))}
         {editor && selected && (
           <g data-editor-only="true" pointerEvents="none" opacity=".5">
             <line

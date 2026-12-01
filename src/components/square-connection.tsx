@@ -69,6 +69,7 @@ export function SquareConnection({
         );
       if (action === "disconnect") setDisconnect(false);
     } catch (e) {
+      if (!action) setView(null);
       setError(
         e instanceof TypeError
           ? "Square could not be reached. Check your connection and retry."
@@ -142,7 +143,10 @@ export function SquareConnection({
                 </p>
               </details>
               {!view.configured && (
-                <p>Square connection is not available yet. Contact support.</p>
+                <p>
+                  {view.setupError ||
+                    "Square connection is not available yet. Contact support."}
+                </p>
               )}
               {!!view.locations?.length && (
                 <fieldset>
