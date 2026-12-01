@@ -198,11 +198,15 @@ small,
   border-radius: 4px;
 }
 .icon-button {
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
+  width: 2.625rem;
+  height: 2.625rem;
+  min-width: 2.625rem;
   color: var(--muted);
   border-radius: 10px;
+}
+.icon-button > svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
 }
 .icon-button:hover {
   background: var(--accent-soft);
@@ -267,10 +271,15 @@ main {
   border-radius: var(--radius-control);
   font-size: max(var(--interface-text-min, 0px), 14px);
   font-weight: 650;
-  padding: 11px 16px;
+  padding: var(--control-padding-block) var(--control-padding-inline);
   background: var(--primary);
   color: var(--primary-ink);
   border-color: var(--primary);
+}
+.btn > svg {
+  width: var(--icon-size-small);
+  height: var(--icon-size-small);
+  flex-shrink: 0;
 }
 .btn:hover {
   background: var(--primary-hover);
@@ -1087,7 +1096,7 @@ textarea,
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   font-size: max(var(--interface-text-min, 0px), 14px);
-  padding: 10px 12px;
+  padding: var(--field-padding-block) var(--field-padding-inline);
 }
 .field {
   gap: 7px;
@@ -1137,7 +1146,7 @@ textarea,
   bottom: 0;
   background: var(--card);
   border-top: 1px solid var(--border);
-  padding: 18px 0 0;
+  padding: 1.125rem 0 0;
   z-index: 2;
 }
 .check-label,
@@ -2173,7 +2182,7 @@ textarea,
 }
 .btn.small {
   font-size: max(var(--interface-text-min, 0px), 13px);
-  min-height: 40px;
+  min-height: 2.5rem;
 }
 .button-row {
   gap: var(--action-gap);

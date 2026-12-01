@@ -1,9 +1,24 @@
 import { expect, it } from 'vitest'
 import {
+  monthGridDays,
   moveEvent,
   timedLayout,
   validateCalendarChange,
 } from './event-calendar'
+
+it.each([
+  ['2026-02-01', '2026-02-28', '2026-02-01', '2026-02-28', 28],
+  ['2026-12-01', '2026-12-31', '2026-11-29', '2027-01-02', 35],
+  ['2026-08-01', '2026-08-31', '2026-07-26', '2026-09-05', 42],
+])(
+  'renders only complete weeks that intersect the month starting %s',
+  (start, end, first, last, count) => {
+    const days = monthGridDays(start, end)
+    expect(days).toHaveLength(count)
+    expect(days[0]).toBe(first)
+    expect(days.at(-1)).toBe(last)
+  },
+)
 const event = {
   id: 'a',
   name: 'Market',

@@ -1,7 +1,7 @@
 .section-workspace {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
-  gap: 20px;
+  gap: 1.25rem;
   align-items: start;
 }
 .section-workspace-content {
@@ -11,7 +11,7 @@
   position: sticky;
   top: 90px;
   min-width: 0;
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface-soft, var(--card));
@@ -25,9 +25,9 @@
 .internal-section-links > button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
-  padding: 10px;
+  padding: var(--field-padding-block);
   border: 0;
   border-radius: 8px;
   background: transparent;

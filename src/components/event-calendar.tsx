@@ -12,6 +12,7 @@ type Props = {
   view: string
   anchor: string
   first: string
+  monthDays: string[]
   today: string
   timezone: string
   events: Item[]
@@ -41,7 +42,9 @@ export function EventCalendar(p: Props) {
   }
   const timeline = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (timeline.current) timeline.current.scrollTop = 7 * 60
+    const container = timeline.current
+    const slot = container?.querySelector('.calendar-slot')
+    if (container && slot) container.scrollTop = 14 * slot.getBoundingClientRect().height
   }, [p.view, p.first])
   const drag = useRef<{ event: Item; resize?: boolean } | null>(null)
   useEffect(() => {
@@ -120,9 +123,8 @@ export function EventCalendar(p: Props) {
             ))}
           </div>
           <div className="calendar-month-grid">
-            {Array.from({ length: 42 }, (_, i) => {
-              const day = addDays(p.first, i),
-                events = onDay(day)
+            {p.monthDays.map((day) => {
+              const events = onDay(day)
               return (
                 <section
                   key={day}
@@ -137,9 +139,15 @@ export function EventCalendar(p: Props) {
                     <button
                       aria-label={`Select ${day}`}
                       aria-pressed={day === p.anchor}
+                      aria-description={events.length ? `${events.length} ${events.length === 1 ? 'event' : 'events'}` : undefined}
                       onClick={() => p.select(day)}
                     >
                       {Number(day.slice(8))}
+                      {events.length > 0 && (
+                        <span className="calendar-mobile-count" aria-hidden="true">
+                          {events.length} ·
+                        </span>
+                      )}
                     </button>
                     {p.editable && (
                       <button
@@ -162,13 +170,6 @@ export function EventCalendar(p: Props) {
                       </button>
                     )}
                   </div>
-                  <button
-                    className="calendar-mobile-count"
-                    aria-label={`${events.length} events on ${day}`}
-                    onClick={() => p.select(day)}
-                  >
-                    {events.length ? `${events.length} ·` : ''}
-                  </button>
                 </section>
               )
             })}

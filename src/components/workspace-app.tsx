@@ -1978,18 +1978,40 @@ export function WorkspaceApp() {
               </p>
             </div>
           </div>
-          {page === 'Events' && sub !== 'Booth Layouts' && (
-            <EventsWorkspace
-              state={state}
-              role={role}
-              view={sub}
-              busy={busy}
-              mutate={mutate}
-              openRecord={open}
-              onDirty={(dirty) => {
-                workflowDirty.current = dirty
-              }}
-            />
+          {page === 'Events' && (
+            <>
+              <nav className="page-action-toolbar" aria-label="Events sections">
+                <a
+                  className={sub !== 'Booth Layouts' ? 'btn' : 'btn secondary'}
+                  aria-current={sub !== 'Booth Layouts' ? 'page' : undefined}
+                  href={destinationHash(destination('Events', sub === 'Booth Layouts' ? 'Month' : sub))}
+                >
+                  Calendar
+                </a>
+                <a
+                  className={sub === 'Booth Layouts' ? 'btn' : 'btn secondary'}
+                  aria-current={sub === 'Booth Layouts' ? 'page' : undefined}
+                  href={destinationHash(destination('Events', 'Booth Layouts'))}
+                >
+                  Booth Layouts
+                </a>
+              </nav>
+              {sub === 'Booth Layouts' ? (
+                <BoothPlanner state={state} />
+              ) : (
+                <EventsWorkspace
+                  state={state}
+                  role={role}
+                  view={sub}
+                  busy={busy}
+                  mutate={mutate}
+                  openRecord={open}
+                  onDirty={(dirty) => {
+                    workflowDirty.current = dirty
+                  }}
+                />
+              )}
+            </>
           )}
           <PageOverviewOutlet />
           {route.section === 'Inventory' && route.tab === 'Overview' && <p className="form-hint">Business-wide pantry stock: ingredients, materials, packaging, and supplies. Finished sellable stock is shown in its own workspace.</p>}
@@ -2011,7 +2033,7 @@ export function WorkspaceApp() {
           <SectionWorkspace
             enabled={
               !!sectionTabs[route.section]?.length &&
-              !['Labels', 'Settings'].includes(route.section)
+              !['Events', 'Labels', 'Settings'].includes(route.section)
             }
           >
             {route.section === 'Purchasing' && (
@@ -2033,7 +2055,7 @@ export function WorkspaceApp() {
                 />
               )}
             {!!sectionTabs[route.section]?.length &&
-              !['Finance', 'Purchasing', 'Labels', 'Settings'].includes(
+              !['Events', 'Finance', 'Purchasing', 'Labels', 'Settings'].includes(
                 route.section,
               ) && (
                 <SectionNavigation name={route.section} active={route.tab}>
@@ -2062,11 +2084,10 @@ export function WorkspaceApp() {
             <SectionContent
               enabled={
                 !!sectionTabs[route.section]?.length &&
-                !['Labels', 'Settings'].includes(route.section)
+                !['Events', 'Labels', 'Settings'].includes(route.section)
               }
             >
               <PageActionsOutlet />
-              {page === 'Events' && sub === 'Booth Layouts' && <BoothPlanner state={state} />}
               <div className="heading-actions">
                 {page === 'Finances' &&
                   !['Finance', 'Purchasing'].includes(route.section) && (

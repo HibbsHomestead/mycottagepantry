@@ -19,7 +19,8 @@ import './events-workspace.css'
 import { EventCalendar } from './event-calendar'
 import { BoothPlanner } from './booth-planner'
 import { flushBoothSaves, hasPendingBoothSave } from '../lib/booth-session'
-import { validateCalendarChange } from '../lib/event-calendar'
+import { monthGridDays, validateCalendarChange } from '../lib/event-calendar'
+import { eventCalendarViews } from '../lib/workspace-navigation'
 
 type Props = {
   state: Workspace
@@ -186,22 +187,23 @@ export function EventsWorkspace({
   const date = new Date(anchor + 'T12:00:00Z')
   const monthStart = anchor.slice(0, 7) + '-01'
   const weekStart = addDays(anchor, -date.getUTCDay())
-  const first =
-    view === 'Month'
-      ? addDays(monthStart, -new Date(monthStart + 'T12:00:00Z').getUTCDay())
-      : view === 'Week'
-        ? weekStart
-        : view === 'Day'
-          ? anchor
-          : monthStart
   const endMonth = new Date(
     Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0, 12),
   )
     .toISOString()
     .slice(0, 10)
+  const monthDays = view === 'Month' ? monthGridDays(monthStart, endMonth) : []
+  const first =
+    view === 'Month'
+      ? monthDays[0]
+      : view === 'Week'
+        ? weekStart
+        : view === 'Day'
+          ? anchor
+          : monthStart
   const last =
     view === 'Month'
-      ? addDays(first, 41)
+      ? monthDays[monthDays.length - 1]
       : view === 'Week'
         ? addDays(first, 6)
         : view === 'Day'
@@ -481,8 +483,8 @@ export function EventsWorkspace({
         )}
       </div>
       <div className="event-toolbar">
-        <div className="button-row" aria-label="Event view">
-          {['Month', 'Week', 'Day', 'List'].map((v) => (
+        <nav className="button-row" aria-label="Calendar view">
+          {eventCalendarViews.map((v) => (
             <a
               key={v}
               className={view === v ? 'btn' : button}
@@ -492,7 +494,7 @@ export function EventsWorkspace({
               {v}
             </a>
           ))}
-        </div>
+        </nav>
         <span>
           {timezone} · {currency}
         </span>
@@ -588,6 +590,7 @@ export function EventsWorkspace({
           view={view}
           anchor={anchor}
           first={first}
+          monthDays={monthDays}
           today={today}
           timezone={timezone}
           events={

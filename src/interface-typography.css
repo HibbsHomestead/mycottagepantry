@@ -67,7 +67,7 @@
       textarea
     ) {
     height: auto;
-    min-height: 2.5rem;
+    min-height: var(--control-height);
     font-size: 1rem;
   }
   :root [data-slot='input'],
@@ -175,7 +175,8 @@
 /* Shared interface hierarchy; label canvas and printed artwork remain content. */
 @media screen {
   :root {
-    font-size: 16px;
+    --interface-scale: 100%;
+    font-size: var(--interface-scale);
   }
   body {
     font-size: var(--text-body);
@@ -222,6 +223,43 @@
   }
   :root .cp-admin {
     --admin-muted: var(--muted);
+  }
+}
+
+@media screen and (pointer: fine) and (hover: hover) and (not (any-pointer: coarse)) {
+  :root:has(.app-shell) {
+    --interface-scale: 90%;
+    --control-height: 2.75rem;
+  }
+}
+
+@media screen and (any-pointer: coarse), screen and (pointer: coarse) {
+  :root
+    :is(.app-shell, [data-slot='dialog-content'], [data-slot='dropdown-menu-content'])
+    :is(
+      .btn,
+      .text-button,
+      .icon-button,
+      .top-avatar,
+      .global-search,
+      .internal-section-toggle,
+      .internal-section-links > :is(a, button),
+      .book-nav button,
+      .sidebar .nav-item,
+      .mobile-bottom-nav button,
+      .studio-left-tabs button,
+      [data-slot='button'],
+      [data-slot='dialog-close'],
+      [data-slot='dropdown-menu-item'],
+      [data-slot='select-trigger'],
+      :where(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'])),
+      label:has(input:is([type='checkbox'], [type='radio']))
+    ) {
+    min-block-size: var(--touch-target);
+    min-inline-size: var(--touch-target);
+  }
+  :root :is(.icon-button, .top-avatar, .topbar .global-search, .topbar .quick-add, [data-slot='dialog-close'], [data-slot='button'][data-size^='icon']) {
+    min-inline-size: var(--touch-target);
   }
 }
 

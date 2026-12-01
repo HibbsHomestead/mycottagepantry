@@ -708,9 +708,9 @@
   scroll-margin-top: 8px;
 }
 .studio-print-controls {
-  padding: 16px;
+  padding: var(--space-4);
   display: grid;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .studio-print-controls h2 {
   margin: 0;
@@ -719,18 +719,21 @@
 .studio-print-required {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.7fr);
   gap: 8px;
+}
+.studio-print-required > .studio-field {
+  grid-template-rows: 1fr auto;
 }
 .studio-print-required > .studio-source {
   grid-column: 1 / -1;
   display: grid;
   gap: 8px;
 }
-.studio-print-required :is(input, select) {
+.studio-print-required .studio-field :is(input[type='number']:not(.sr-only), select) {
   min-width: 0;
-  min-height: 42px;
-  padding-block: 6px;
+  min-height: var(--control-height);
+  padding-block: 0.375rem;
 }
 .studio-print-tools {
   display: flex;
@@ -739,13 +742,13 @@
   align-items: center;
 }
 .label-studio .studio-print-tools .btn {
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: var(--control-height);
+  padding: 0.375rem 0.625rem;
   font-size: 0.875rem;
 }
 .studio-print-tools .text-button {
   margin: 0;
-  min-height: 40px;
+  min-height: var(--control-height);
 }
 .studio-print-actions {
   grid-column: 1 / -1;
@@ -753,10 +756,10 @@
   bottom: 8px;
   z-index: 12;
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   align-items: center;
-  padding: 8px;
+  padding: var(--space-2);
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
@@ -764,8 +767,8 @@
 }
 .studio-print-actions .btn {
   white-space: nowrap;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: var(--control-height);
+  padding: 0.375rem var(--field-padding-inline);
 }
 .studio-print-status {
   grid-column: 1 / -1;
@@ -1096,7 +1099,6 @@
 @media (max-width: 700px) {
   .studio-print-layout { gap: 8px; }
   .studio-print-controls { padding: 10px; gap: 8px; }
-  .studio-print-required { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
   .studio-print-required .studio-field { gap: 4px; font-size: 0.875rem; }
   .studio-print-preview { --print-preview-art-height: clamp(92px, 19dvh, 165px); padding: 8px; }
   .studio-print-preview:has(.label-set-preview) { --print-preview-art-height: 90px; }

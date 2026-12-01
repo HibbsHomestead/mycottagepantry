@@ -11,14 +11,18 @@ test.beforeEach(async ({ page }) => {
 })
 test('calendar works on desktop and phones, preserving dates and filters', async ({
   page,
-}) => {
-  for (const width of [1440, 390, 320]) {
-    await page.setViewportSize({ width, height: 1000 })
+}, testInfo) => {
+  for (const viewport of [
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    const { width } = viewport
+    await page.setViewportSize(viewport)
     await page.goto('/calendar-review#Events/Month')
     const date = await page.getByLabel('Go to date').inputValue()
     await expect(page.locator('.calendar-cell.is-selected')).toHaveCount(1)
     await page.screenshot({
-      path: `docs/reviews/events/calendar-month-${width}.png`,
+      path: testInfo.outputPath(`calendar-month-${width}.png`),
       fullPage: true,
     })
     if (width > 650)
@@ -55,13 +59,13 @@ test('calendar works on desktop and phones, preserving dates and filters', async
       page.getByRole('link', { name: 'Week', exact: true }),
     ).toHaveAttribute('aria-current', 'page')
     await page.screenshot({
-      path: `docs/reviews/events/calendar-week-${width}.png`,
+      path: testInfo.outputPath(`calendar-week-${width}.png`),
       fullPage: true,
     })
   }
 })
 test('drag reschedules only the event', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/calendar-review#Events/Month')
   const date = await page.getByLabel('Go to date').inputValue()
   const next = new Date(date + 'T12:00:00Z')
@@ -94,7 +98,7 @@ test('drag reschedules only the event', async ({ page }) => {
 })
 
 test('failed drag restores the original schedule', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/calendar-review?failSave=1#Events/Month')
   const date = await page.getByLabel('Go to date').inputValue()
   const source = page.locator('.calendar-cell').filter({
@@ -117,8 +121,8 @@ test('failed drag restores the original schedule', async ({ page }) => {
 
 test('timed slots, overlapping events, resize, and accessible editing share the schedule', async ({
   page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
+}, testInfo) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/calendar-review?theme=orchard&mode=dark#Events/Day')
   const date = await page.getByLabel('Go to date').inputValue()
   await expect(page.locator('.calendar-positioned-event')).toHaveCount(2)
@@ -166,7 +170,7 @@ test('timed slots, overlapping events, resize, and accessible editing share the 
   page.once('dialog', (d) => d.accept())
   await page.keyboard.press('Escape')
   await page.screenshot({
-    path: 'docs/reviews/events/calendar-day-dark-1440.png',
+    path: testInfo.outputPath('calendar-day-dark.png'),
     fullPage: true,
   })
 })

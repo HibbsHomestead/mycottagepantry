@@ -4,6 +4,14 @@ export const minutes = (time: string) =>
   Number(time?.slice(0, 2) || 0) * 60 + Number(time?.slice(3, 5) || 0)
 export const clockTime = (value: number) =>
   `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+export function monthGridDays(monthStart: string, monthEnd: string) {
+  const weekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay()
+  const leading = weekday(monthStart)
+  const length = leading + Number(monthEnd.slice(8)) + 6 - weekday(monthEnd)
+  return Array.from({ length }, (_, index) =>
+    addDays(monthStart, index - leading),
+  )
+}
 export function moveEvent(event: Item, day: string, time?: string): Item {
   const delta = Math.round(
     (Date.parse(day + 'T12:00:00Z') -

@@ -1,8 +1,10 @@
+export const eventCalendarViews = ['Month', 'Week', 'Day', 'List'] as const
+
 /** Canonical hash routes retain compatibility with previously shared workspace links. */
 export const sectionTabs: Record<string, string[]> = {
   Dashboard: [],
   'Baking Converter': [],
-  Events: ['Month', 'Week', 'Day', 'List', 'Booth Layouts'],
+  Events: [...eventCalendarViews, 'Booth Layouts'],
   Handmade: [
     'Overview',
     'Materials & Supplies',
