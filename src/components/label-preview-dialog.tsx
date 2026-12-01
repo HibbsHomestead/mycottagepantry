@@ -267,7 +267,7 @@ export function LabelPreviewDialog({
     }, 25000)
     async function prepare() {
       try {
-        if (await loadLabelFitMetrics(document!, fonts)) {
+        if (await loadLabelFitMetrics(document!, snapshot, fonts)) {
           if (!cancelled) setFontMetricsVersion((n) => n + 1)
           return
         }

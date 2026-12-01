@@ -43,17 +43,16 @@ import {
   LabelGeometryToolbar,
 } from './label-property-toolbar'
 import { recentColorList, type LabelColor } from '@/lib/label-colors'
-import { downloadLabel } from '@/lib/label-client-export'
+import { downloadLabel, loadLabelFontMetrics } from '@/lib/label-client-export'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { withWorkspaceIdentity } from '@/lib/identity-session'
 import { FontUploadPanel } from './label-font-upload'
 import {
-  fontFileUrl,
   fontFaceKey,
+  labelFontFailure,
   labelFonts as fontCatalog,
   workspaceFonts,
 } from '@/lib/label-font-catalog'
-import { labelFontMetrics } from '@/lib/label-font-metrics'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
@@ -96,7 +95,9 @@ import {
   bindings,
   bakeryGraphics,
   resolveLabelData,
-  elementText,
+  elementVisible,
+  labelTextRuns,
+  labelTextElementName,
   elementAssetId,
   imageBindings,
   imageBindingNames,
@@ -393,79 +394,107 @@ export function LabelStudio({
     issues = checkItems.map((i) => i.message),
     element = editorDoc?.elements.find((e) => e.id === selected),
     canEdit = ready && ['Owner', 'Manager'].includes(role)
+  const [additionalText, setAdditionalText] = useState<string[]>([])
   function setSelected(id: string) {
     setTextSelection([0, 0])
     setSelectedValue(id)
+    setAdditionalText([])
   }
+  const selectedTextElements = element?.type === 'text'
+    ? editorDoc.elements.filter((entry) => entry.type === 'text' && !entry.locked && (
+        entry.id === selected || additionalText.includes(entry.id) ||
+        (!!element.groupId && entry.groupId === element.groupId)
+      ))
+    : []
+  function selectedTextRects() {
+    const selectedText = new Set(selectedTextElements.map((entry) => entry.id))
+    return Array.from(svgRef.current?.querySelectorAll('g[data-element]:not([data-editor-only]) > text') || [])
+      .filter((node) => selectedText.has(node.parentElement?.getAttribute('data-element') || ''))
+      .map((node) => node.getBoundingClientRect())
+  }
+  function applyFontToText(font: string) {
+    const ids = new Set(selectedTextElements.map((entry) => entry.id))
+    const elements = editorDoc.elements.map((entry) => ids.has(entry.id) && textFontName(entry) !== font
+      ? { ...entry, font, textRuns: entry.textRuns?.map((run) => run.font === font ? run : { ...run, font }) }
+      : entry)
+    if (elements.some((entry, index) => entry !== editorDoc.elements[index])) change({ elements })
+  }
+  const [uploadFromPicker, setUploadFromPicker] = useState(false)
+  function openFontUpload() {
+    setUploadFromPicker(true)
+    setSection('Brand Kit')
+  }
+  useEffect(() => {
+    if (!uploadFromPicker || section !== 'Brand Kit') return
+    document.querySelector('.font-upload-panel')?.scrollIntoView({ block: 'start' })
+    document.querySelector<HTMLElement>('.font-upload-panel input:not(:disabled)')?.focus({ preventScroll: true })
+    setUploadFromPicker(false)
+  }, [section, uploadFromPicker])
   const [, refreshFontMetrics] = useState(0)
-  const usedFontSignature = JSON.stringify(
-    (doc
-      ? labelSides(doc).flatMap((side) => labelSide(doc, side).elements)
-      : []
-    )
-      .filter((e) => e.type === 'text')
-      .flatMap((e) => [
-        e,
-        ...(e.textRuns || []).map((r) => ({ ...e, font: r.font })),
-      ])
-      .map((e) => [e.font, e.bold, e.binding]),
+  const [fontRetry, retryFonts] = useState(0)
+  const fontUses = doc ? labelSides(doc).flatMap((side) =>
+    labelSide(doc, side).elements.flatMap((entry) => {
+      if (entry.type !== 'text' || !elementVisible(entry, data)) return []
+      const runs = labelTextRuns(entry, data)
+      if (!runs.some((run) => run.text.trim())) return []
+      return runs.filter((run) => run.text).map((run) => ({
+        name: run.font,
+        bold: run.bold ?? entry.bold,
+        side,
+        id: entry.id,
+        element: labelTextElementName(entry),
+      }))
+    }),
+  ) : []
+  const usedFontSignature = JSON.stringify([doc?.id, fontUses])
+  const [fontCheck, setFontCheck] = useState<{
+    signature: string
+    failures: (typeof fontUses[number] & { reason: string })[]
+  }>()
+  const [pdfFontCheck, setPdfFontCheck] = useState<typeof fontCheck>()
+  const currentFontFailures = [fontCheck, pdfFontCheck].flatMap((check) =>
+    check?.signature === usedFontSignature ? check.failures : [],
+  )
+  const fontFailures = currentFontFailures.filter((failure) =>
+    section !== 'Print & Export' || doc?.format !== 'front-back' || parts === 'both' || failure.side === parts,
+  )
+  const nonEmbeddableFonts = new Set(currentFontFailures
+    .filter((failure) => /embedding limit|restricts embedding|supported embeddable|cannot preserve/.test(failure.reason))
+    .map((failure) => failure.name),
   )
   useEffect(() => {
     let active = true
-    const keys = [
-      ...new Set(
-        (doc
-          ? labelSides(doc).flatMap((side) => labelSide(doc, side).elements)
-          : []
-        )
-          .filter((e) => e.type === 'text')
-          .flatMap((e) => [
-            e,
-            ...(e.textRuns || []).map((r) => ({ ...e, font: r.font })),
-          ])
-          .flatMap((e) => {
-            const font = availableFonts.find((f) => f.name === e.font)
-            return font && font.source !== 'bundled'
-              ? (e.binding === 'recipe.ingredients'
-                  ? [false, true]
-                  : [e.bold]
-                ).map((bold) => fontFaceKey(font, bold))
-              : []
-          })
-          .filter(Boolean),
-      ),
-    ]
-    Promise.all(
-      keys
-        .filter((key) => !labelFontMetrics[key]?.__ascent)
-        .map(async (key) => {
-          const response = await fetch(fontFileUrl(key) + '&metrics=1&layout=2')
-          if (!response.ok)
-            throw new Error(
-              'A label font could not load. Choose a bundled font or try again before printing.',
-            )
-          const metrics = await response.json()
-          labelFontMetrics[key] = metrics
-          const font = availableFonts.find(
-            (f) =>
-              fontFaceKey(f, false) === key || fontFaceKey(f, true) === key,
-          )
-          if (font)
-            labelFontMetrics[
-              font.name + (key.endsWith('-bold') ? '-bold' : '')
-            ] = metrics
-        }),
-    )
-      .then(() => {
-        if (active) refreshFontMetrics((n) => n + 1)
-      })
-      .catch((e) => {
-        if (active) setError(e.message)
-      })
-    return () => {
-      active = false
-    }
-  }, [usedFontSignature, w.font_assets])
+    const requests = new Map<string, Promise<boolean>>()
+    void Promise.all(fontUses.map(async (use) => {
+        const font = availableFonts.find((entry) => entry.name === use.name)
+        if (!font) return { ...use, reason: 'This font is not in the oven’s library.' }
+        if (font.source === 'bundled') return
+        const key = fontFaceKey(font, use.bold)
+        if (!requests.has(key)) requests.set(key, loadLabelFontMetrics(font, use.bold))
+        try {
+          await requests.get(key)
+        } catch (error) {
+          return { ...use, reason: (error as Error).message }
+        }
+      }),
+    ).then((results) => {
+      if (!active) return
+      const failures = results.filter((result): result is NonNullable<typeof result> => !!result)
+      setFontCheck({ signature: usedFontSignature, failures })
+      if (requests.size) refreshFontMetrics((count) => count + 1)
+    })
+    return () => { active = false }
+  }, [usedFontSignature, customFonts, fontRetry])
+
+  function useBundledFallback(failure: typeof fontFailures[number]) {
+    if (!doc) return
+    const elements = labelSide(doc, failure.side).elements.map((entry) => entry.id === failure.id ? {
+      ...entry,
+      font: entry.font === failure.name ? 'DM Sans' : entry.font,
+      textRuns: entry.textRuns?.map((run) => run.font === failure.name ? { ...run, font: 'DM Sans' } : run),
+    } : entry)
+    commit(failure.side === 'back' && doc.back ? { ...doc, back: { ...doc.back, elements } } : { ...doc, elements })
+  }
   async function request(
     action: string,
     payload: Record<string, any>,
@@ -594,6 +623,7 @@ export function LabelStudio({
     const prev = history.current.pop()
     if (prev && doc) {
       future.current.push(doc)
+      draftSequence.current++
       setDoc(prev)
     }
   }
@@ -601,6 +631,7 @@ export function LabelStudio({
     const next = future.current.pop()
     if (next && doc) {
       history.current.push(doc)
+      draftSequence.current++
       setDoc(next)
     }
   }
@@ -1025,9 +1056,10 @@ export function LabelStudio({
     }
     window.addEventListener('beforeunload', before)
     const leave = (event: MouseEvent) => {
-      const anchor = (event.target as HTMLElement)?.closest?.('a[href]')
+      const anchor = (event.target as HTMLElement)?.closest?.<HTMLAnchorElement>('a[href]')
       if (
         anchor &&
+        anchor.target !== '_blank' &&
         current.current &&
         labelContent(current.current) !== lastSaved.current &&
         !window.confirm(
@@ -1208,6 +1240,21 @@ export function LabelStudio({
   }, [section, doc?.id])
   async function output(type: LabelOutputType) {
     if (!doc || !source.id || outputBusy.current || colorEditing) return
+    setPdfFontCheck(undefined)
+    const isPdfOutput = type === 'pdf' || (type === 'print' && selectedPrinter?.method === 'qz')
+    if (isPdfOutput && (doc.renderVersion === 2 || doc.format === 'front-back')) {
+      const failures = fontUses.flatMap((use) => {
+        if (doc.format === 'front-back' && parts !== 'both' && use.side !== parts) return []
+        const font = availableFonts.find((entry) => entry.name === use.name)
+        return font?.browserFormat?.startsWith('woff') ? [{ ...use,
+          reason: 'This PDF renderer requires TTF or OTF. Use browser printing, upload a TTF/OTF version, or use a bundled font.',
+        }] : []
+      })
+      if (failures.length) {
+        setPdfFontCheck({ signature: usedFontSignature, failures })
+        return
+      }
+    }
     outputBusy.current = true
     const controller = type === 'print' && selectedPrinter?.method !== 'qz' ? new AbortController() : undefined
     setPrintCancel(controller)
@@ -1715,8 +1762,27 @@ export function LabelStudio({
             brandDraft.accentFont,
           ].filter(Boolean),
           customFonts,
+          fontRetry,
         )}
       </style>
+      {(section === 'Editor' || section === 'Print & Export') && fontFailures
+        .filter((failure, index) => fontFailures.findIndex((entry) =>
+          entry.side === failure.side && entry.id === failure.id && entry.name === failure.name && entry.reason === failure.reason,
+        ) === index)
+        .map((failure) => (
+          <FormErrorNotice key={`${failure.side}-${failure.id}-${failure.name}-${failure.bold}`} reveal={false} message={
+            <span>{labelFontFailure(failure.name, `${failure.side === 'back' ? 'Back' : 'Front'}: ${failure.element}`, failure.reason)}</span>
+          }>
+            <div className="button-row">
+              {doc?.workflowVersion === 1 && canEdit && !labelSide(doc, failure.side).elements.find((entry) => entry.id === failure.id)?.locked && (
+                <button type="button" className="text-button" onClick={() => useBundledFallback(failure)}>Use DM Sans</button>
+              )}
+              {!pdfFontCheck?.failures.includes(failure) && (
+                <button type="button" className="text-button" onClick={() => retryFonts((count) => count + 1)}>Retry font</button>
+              )}
+            </div>
+          </FormErrorNotice>
+        ))}
       {section === 'Labels' && (
         <div className="studio-gallery-heading">
           <h1>Labels</h1>
@@ -2535,6 +2601,11 @@ export function LabelStudio({
                           return
                         }
                         backgroundPress.current = null
+                        if (event.shiftKey && element?.type === 'text' && e.type === 'text') {
+                          setAdditionalText((ids) => e.id === selected ? ids : ids.includes(e.id) ? ids.filter((id) => id !== e.id) : [...ids, e.id])
+                          event.preventDefault()
+                          return
+                        }
                         setSelected(e.id)
                         if (e.locked || event.button > 0) return
                         event.preventDefault()
@@ -2666,7 +2737,7 @@ export function LabelStudio({
                         svgRef={svgRef}
                         editor
                         selected={selected}
-                        select={setSelected}
+                        additionalSelected={selectedTextElements.filter((entry) => entry.id !== selected).map((entry) => entry.id)}
                         safe={safe}
                         grid={grid}
                         zoom={zoom}
@@ -2763,44 +2834,22 @@ export function LabelStudio({
                         key={`text-${element.id}`}
                         element={element}
                         onPatch={patchElement}
-                        supportsBold={
-                          !!availableFonts
-                            .find((f) => f.name === element.font)
-                            ?.weights.includes(700)
-                        }
                         fontPicker={
                           <FontPicker
-                            onUploadRequest={() => setSection('Brand Kit')}
+                            onUploadRequest={openFontUpload}
                             customFonts={customFonts}
                             compact
-                            displayValue={textFontName(element)}
+                            displayValue={selectedTextElements.some((entry) => textFontName(entry) !== textFontName(element)) ? 'Mixed fonts' : textFontName(element)}
                             value={element.font}
                             disabled={element.locked || element.type !== 'text'}
-                            preview={elementText(element, data)}
+                            selectedRects={selectedTextRects}
+                            pdfRequiresSfnt={doc.renderVersion === 2 || doc.format === 'front-back'}
+                            nonEmbeddableFonts={nonEmbeddableFonts}
                             preferences={w.settings[0].currentFontPreferences}
                             onPreferences={
                               canEdit ? saveFontPreferences : undefined
                             }
-                            onChange={(font) =>
-                              patchElement({
-                                font,
-                                ...(!element.binding && element.textRuns
-                                  ? {
-                                      textRuns: applySelectionFont(
-                                        element,
-                                        0,
-                                        element.text.length,
-                                        font,
-                                      ),
-                                    }
-                                  : {}),
-                                bold:
-                                  element.bold &&
-                                  !!availableFonts
-                                    .find((f) => f.name === font)
-                                    ?.weights.includes(700),
-                              })
-                            }
+                            onChange={applyFontToText}
                           />
                         }
                         colorPicker={elementColor(
@@ -3068,13 +3117,14 @@ export function LabelStudio({
                                       element.locked ||
                                       textSelection[1] <= textSelection[0]
                                     }
-                                    preview={element.text.slice(
-                                      ...textSelection,
-                                    )}
-                                    onUploadRequest={() =>
-                                      setSection('Brand Kit')
-                                    }
+                                    selectedRects={selectedTextRects}
+                                    pdfRequiresSfnt={doc.renderVersion === 2 || doc.format === 'front-back'}
+                                    nonEmbeddableFonts={nonEmbeddableFonts}
+                                    onUploadRequest={openFontUpload}
+                                    preferences={w.settings[0].currentFontPreferences}
+                                    onPreferences={canEdit ? saveFontPreferences : undefined}
                                     onChange={(font) => {
+                                      if (textFontName(element, textSelection) === font) return
                                       try {
                                         patchElement({
                                           textRuns: applySelectionFont(
@@ -3790,7 +3840,7 @@ export function LabelStudio({
                 ].map((key) => (
                   <Control key={key} label={key.replace('Font', ' font')}>
                     <FontPicker
-                      onUploadRequest={() => setSection('Brand Kit')}
+                      onUploadRequest={openFontUpload}
                       customFonts={customFonts}
                       value={brandDraft[key] || 'DM Sans'}
                       onChange={(font) =>

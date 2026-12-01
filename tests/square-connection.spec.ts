@@ -97,6 +97,8 @@ test("missing platform setup stays customer-safe and connection screen never imp
       json: {
         view: {
           configured: false,
+          setupError:
+            "Square production setup is missing Netlify Functions configuration: SQUARE_PRODUCTION_APPLICATION_ID. Contact support.",
           status: "not_connected",
           environment: "production",
           locations: [],
@@ -107,7 +109,9 @@ test("missing platform setup stays customer-safe and connection screen never imp
   );
   await page.goto(workspaceFixtureUrl("Settings/Integrations"));
   await expect(
-    page.getByText("Square connection is not available yet. Contact support."),
+    page.getByText(
+      /missing Netlify Functions configuration: SQUARE_PRODUCTION_APPLICATION_ID/,
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Connect Square", exact: true }),

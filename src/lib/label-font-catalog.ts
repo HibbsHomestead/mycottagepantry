@@ -2049,7 +2049,7 @@ export const labelFonts: LabelFont[] = [
         smallPrint: false,
         minimumPt: 12,
         license: 'Google Fonts open-source license',
-        embedding: true,
+        embedding: name !== 'Noto Color Emoji',
         styles: variants.some((v) => v.endsWith('i'))
           ? ['normal', 'italic']
           : ['normal'],
@@ -2078,6 +2078,9 @@ export function fontFileUrl(key: string) {
 }
 export function fontFaceKey(font: LabelFont, bold = false) {
   return font.file + (bold && font.weights.includes(700) ? '-bold' : '')
+}
+export function labelFontFailure(name: string, element: string, reason: string) {
+  return `Font “${name}” on “${element}”: ${reason}`
 }
 export function resolveFontFace(key: string) {
   return labelFonts.find(

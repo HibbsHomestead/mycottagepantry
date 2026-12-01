@@ -50,7 +50,7 @@
   max-width: 51ch;
 }
 .board-eyebrow {
-  font-size: 0.73rem;
+  font-size: var(--text-caption);
   font-weight: 750;
   letter-spacing: 0.14em;
   text-transform: uppercase;

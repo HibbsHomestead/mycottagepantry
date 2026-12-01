@@ -189,7 +189,7 @@ import {
 } from '../lib/receipt-extraction'
 import fontkit from '@pdf-lib/fontkit'
 import { validateUploadedFont } from '../lib/uploaded-label-font'
-import { workspaceFonts } from '../../src/lib/label-font-catalog'
+import { fontFaceKey, labelFontFailure, workspaceFonts } from '../../src/lib/label-font-catalog'
 import { loadGoogleFontFace } from '../lib/google-label-font'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -209,6 +209,8 @@ import {
   validateStandardIngredientOutput,
   labelFonts,
   labelTextRuns,
+  labelTextElementName,
+  elementVisible,
   imageBindings,
   labelArtworkAssignment,
   type LabelDocument,
@@ -2007,22 +2009,21 @@ export default async (req: Request, context: Context) => {
     ) {
       for (const side of new Set(sides)) {
         const layout = labelSide(document, side)
-        for (const element of layout.elements.filter((e) => e.autoFit)) {
-          const names = new Set(
-            labelTextRuns(element, snapshot).map((run) => run.font),
-          )
-          for (const name of names) {
+        for (const element of layout.elements.filter((e) => e.autoFit && elementVisible(e, snapshot))) {
+          for (const run of labelTextRuns(element, snapshot).filter((entry) => entry.text)) {
+            const name = run.font
+            const bold = run.bold ?? element.bold
             const font = [...labelFonts, ...customFonts].find(
               (f) => f.name === name,
             )
             if (!font)
-              throw new Error(
-                'Load the ingredient font before printing or exporting.',
-              )
-            for (const bold of [false, true]) {
-              const key =
-                font.file + (bold && font.weights.includes(700) ? '-bold' : '')
-              if (labelFontMetrics[key]) continue
+              throw new Error(labelFontFailure(name, labelTextElementName(element), 'This font is not in the oven’s library.'))
+            const key = fontFaceKey(font, bold)
+            if (labelFontMetrics[key]) {
+              labelFontMetrics[font.name + (bold ? '-bold' : '')] = labelFontMetrics[key]
+              continue
+            }
+            try {
               const bytes = key.startsWith('custom-')
                 ? await loadCustomFont(key)
                 : key.startsWith('google-')
@@ -2043,6 +2044,8 @@ export default async (req: Request, context: Context) => {
                 Math.max(-face.descent, -face.bbox.minY) / face.unitsPerEm
               labelFontMetrics[key] = metrics
               labelFontMetrics[font.name + (bold ? '-bold' : '')] = metrics
+            } catch (error) {
+              throw new Error(labelFontFailure(name, labelTextElementName(element), (error as Error).message))
             }
           }
         }

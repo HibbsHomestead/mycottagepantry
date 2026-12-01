@@ -14,10 +14,10 @@
       input,
       select,
       textarea,
-      [data-slot='select-trigger'],
-      [data-slot='select-content']
+      [data-slot="select-trigger"],
+      [data-slot="select-content"]
     ) {
-    --interface-text-min: 1rem;
+    --interface-text-min: var(--text-caption);
     font-size: 1rem;
     line-height: 1.5;
   }
@@ -35,14 +35,14 @@
   /* Table values and names share one size; units are part of the value. Keep
      modest padding and allow horizontal scrolling instead of shrinking text. */
   :root table {
-    --interface-text-min: 0.9375rem;
+    --interface-text-min: var(--text-caption);
   }
   :root th {
-    --interface-text-min: 0.875rem;
+    --interface-text-min: var(--text-caption);
     letter-spacing: 0.02em;
   }
   :root :is(.status, .badge, .admin-badge) {
-    --interface-text-min: 0.875rem;
+    --interface-text-min: var(--text-caption);
     line-height: 1.4;
   }
   :root .pantry-table .status {
@@ -60,21 +60,21 @@
       .stripe-settings
     )
     :is(
-      input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
-          [type='color']
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+          [type="color"]
         ),
       select,
       textarea
     ) {
     height: auto;
     min-height: var(--control-height);
-    font-size: 1rem;
+    font-size: var(--text-control);
   }
-  :root [data-slot='input'],
-  :root [data-slot='select-trigger'] {
+  :root [data-slot="input"],
+  :root [data-slot="select-trigger"] {
     height: auto;
     min-height: var(--control-height);
-    font-size: 1rem;
+    font-size: var(--text-control);
   }
   :root .btn,
   :root .support-button,
@@ -132,7 +132,7 @@
     .label-studio
     .studio-property-toolbar
     .studio-compact-number
-    input[type='number'] {
+    input[type="number"] {
     height: auto;
     min-height: 2rem;
   }
@@ -175,8 +175,11 @@
 /* Shared interface hierarchy; label canvas and printed artwork remain content. */
 @media screen {
   :root {
-    --interface-scale: 100%;
-    font-size: var(--interface-scale);
+    font-size: 100%;
+    --text-caption: 0.8125rem;
+    --text-control: 0.875rem;
+    --text-body: 0.9375rem;
+    --text-section: 1.3125rem;
   }
   body {
     font-size: var(--text-body);
@@ -193,7 +196,7 @@
     font-weight: 600;
     line-height: 1.35;
   }
-  :root :is([data-slot='card-title'], .panel h3) {
+  :root :is([data-slot="card-title"], .panel h3) {
     font-size: var(--text-card);
     font-weight: 600;
     line-height: 1.4;
@@ -208,7 +211,7 @@
   :root th {
     text-transform: none;
   }
-  :root :is(.book-panel, .book-stats article, [data-slot='card']) {
+  :root :is(.book-panel, .book-stats article, [data-slot="card"]) {
     border-radius: var(--radius-panel);
     box-shadow: var(--shadow-panel);
   }
@@ -228,14 +231,18 @@
 
 @media screen and (pointer: fine) and (hover: hover) and (not (any-pointer: coarse)) {
   :root:has(.app-shell) {
-    --interface-scale: 90%;
-    --control-height: 2.75rem;
+    --control-height: 2.375rem;
   }
 }
 
 @media screen and (any-pointer: coarse), screen and (pointer: coarse) {
   :root
-    :is(.app-shell, [data-slot='dialog-content'], [data-slot='dropdown-menu-content'])
+    :is(
+      .app-shell,
+      [data-slot="dialog-content"],
+      [data-slot="dropdown-menu-content"],
+      [data-slot="popover-content"]
+    )
     :is(
       .btn,
       .text-button,
@@ -248,24 +255,43 @@
       .sidebar .nav-item,
       .mobile-bottom-nav button,
       .studio-left-tabs button,
-      [data-slot='button'],
-      [data-slot='dialog-close'],
-      [data-slot='dropdown-menu-item'],
-      [data-slot='select-trigger'],
-      :where(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'])),
-      label:has(input:is([type='checkbox'], [type='radio']))
+      [data-slot="button"],
+      [data-slot="dialog-close"],
+      [data-slot="dropdown-menu-item"],
+      [data-slot="select-trigger"],
+      [data-slot="select-item"],
+      button:not(.pantry-card-photo-button),
+      :where(
+        select,
+        textarea,
+        input:not(
+          [type="checkbox"],
+          [type="radio"],
+          [type="range"],
+          [type="hidden"]
+        )
+      ),
+      label:has(input:is([type="checkbox"], [type="radio"]))
     ) {
     min-block-size: var(--touch-target);
     min-inline-size: var(--touch-target);
   }
-  :root :is(.icon-button, .top-avatar, .topbar .global-search, .topbar .quick-add, [data-slot='dialog-close'], [data-slot='button'][data-size^='icon']) {
+  :root
+    :is(
+      .icon-button,
+      .top-avatar,
+      .topbar .global-search,
+      .topbar .quick-add,
+      [data-slot="dialog-close"],
+      [data-slot="button"][data-size^="icon"]
+    ) {
     min-inline-size: var(--touch-target);
   }
 }
 
 /* Form boundaries remain visible against white and dark surfaces. */
 @media screen {
-  :root :is(input, select, textarea, [data-slot='select-trigger']) {
+  :root :is(input, select, textarea, [data-slot="select-trigger"]) {
     border-color: var(--border-control);
   }
 }
@@ -275,17 +301,14 @@
   :is(
     .app-shell,
     .app-dialog,
-    [data-slot='dialog-content'],
-    [data-slot='tooltip-content'],
-    [data-slot='dropdown-menu-content']
+    [data-slot="dialog-content"],
+    [data-slot="tooltip-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"]
   ) {
-    --interface-text-min: 1rem;
+    --interface-text-min: var(--text-caption);
     --interface-heading-min: 1.125rem;
-    --text-caption: 0.875rem;
-    --text-body: 1rem;
-    --text-card: 1.125rem;
-    --text-section: 1.3125rem;
-    --text-page: 1.75rem;
     font-size: var(--text-body);
     line-height: 1.5;
   }
@@ -296,19 +319,29 @@
       input,
       select,
       textarea,
-      td,
       .internal-section-links > a,
       .book-nav button,
       .sidebar nav a,
       .sidebar nav button
     ) {
-    font-size: var(--text-body);
-    line-height: 1.5;
+    font-size: var(--text-control);
+    line-height: 1.4;
   }
   :root
     :is(.app-shell, .app-dialog)
-    :is(small, .badge, .status, th, .field > span, .eyebrow, .book-eyebrow) {
-    --interface-text-min: 0.875rem;
+    :is(
+      small,
+      .badge,
+      .status,
+      th,
+      td,
+      .field > span,
+      .eyebrow,
+      .book-eyebrow,
+      .table-note,
+      .pantry-card-main dl,
+      .pantry-card-main > .muted
+    ) {
     font-size: var(--text-caption);
     line-height: 1.5;
   }
@@ -353,8 +386,135 @@
     min-width: 0;
   }
 }
+
 @media screen {
-  :root .application-page :is(.pantry-card-title, .product-card-title) {
+  :root
+    .app-shell
+    :is(
+      .catalog-toolbar,
+      .event-toolbar,
+      .event-filters,
+      .studio-gallery-toolbar
+    ) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  :root .app-shell .pantry-v2 > .catalog-toolbar {
+    padding: var(--space-2);
+    margin-block-start: var(--space-2);
+  }
+  :root .app-shell .catalog-toolbar .inventory-order-controls {
+    display: contents;
+  }
+  :root .app-shell .catalog-toolbar .section-category-tools {
+    align-items: center;
+  }
+  :root
+    .app-shell
+    .catalog-toolbar
+    :is(.section-category-tools > label, .pantry-sort) {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  :root
+    .app-shell
+    .catalog-toolbar
+    :is(.section-category-tools, .pantry-sort)
+    select {
+    width: auto;
+    min-width: 0;
+    max-inline-size: min(9rem, 100%);
+  }
+  :root
+    .app-shell
+    :is(
+      .catalog-toolbar,
+      .event-toolbar,
+      .event-filters,
+      .studio-gallery-toolbar
+    )
+    label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    font-size: var(--text-caption);
+    min-width: 0;
+  }
+  :root
+    .app-shell
+    :is(.catalog-toolbar, .event-filters, .studio-gallery-toolbar)
+    .search-field {
+    flex: 1 1 10rem;
+    min-width: min(10rem, 100%);
+    flex-wrap: nowrap;
+  }
+  :root
+    .app-shell
+    :is(
+      .catalog-toolbar,
+      .event-toolbar,
+      .event-filters,
+      .studio-gallery-toolbar
+    )
+    :is(button, select, .btn, .search-field, input:not(.search-field input)) {
+    min-block-size: var(--control-height);
+    block-size: auto;
+  }
+  :root
+    .app-shell
+    :is(.catalog-toolbar, .studio-gallery-toolbar)
+    .search-field
+    input {
+    min-height: 0;
+  }
+  :root .app-shell .catalog-toolbar .pantry-view-toggle {
+    padding: 0;
+  }
+  :root .app-shell .catalog-toolbar .section-category-tools > button {
+    min-inline-size: var(--control-height);
+    inline-size: var(--control-height);
+  }
+  :root .app-shell .catalog-toolbar .catalog-category-label {
+    display: none;
+  }
+  :root .app-shell .catalog-toolbar .item-count {
+    font-size: var(--text-caption);
+  }
+  :root
+    :is(
+      .packaging-row-details summary span,
+      .font-row-actions .font-license-link
+    ) {
+    font-size: var(--text-caption);
+  }
+}
+
+@media screen and (max-width: 700px) {
+  :root .app-shell .catalog-toolbar .search-field {
+    order: -1;
+    flex-basis: 100%;
+  }
+  :root
+    .app-shell
+    .catalog-toolbar
+    :is(.section-category-tools > label, .pantry-sort) {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  :root .app-shell .catalog-toolbar .section-category-tools > label {
+    order: 0;
+  }
+}
+@media screen {
+  :root
+    .app-shell
+    .application-page
+    :is(.pantry-card-title, .product-card-title) {
     font-size: var(--text-card);
   }
   :root .application-page .stat-card .stat-value {

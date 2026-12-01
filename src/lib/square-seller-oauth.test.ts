@@ -351,13 +351,14 @@ it("saves only verified locations with bounded reads and disconnects locally des
   expect(session.data.get("org-a:sandbox").credential).toBeUndefined();
 });
 
-it("shows only the customer support message for missing platform setup", async () => {
+it("names missing Functions configuration without exposing values", async () => {
   vi.stubEnv("SQUARE_SANDBOX_APPLICATION_ID", "");
   const response = await (await call("connect")).json();
-  expect(response.error).toBe(
-    "Square connection is not available yet. Contact support.",
-  );
-  expect((await (await call()).json()).view.callbackUrl).toBeUndefined();
+  expect(response.error).toContain("SQUARE_SANDBOX_APPLICATION_ID");
+  expect(response.error).not.toContain("SQUARE_SANDBOX_APPLICATION_SECRET");
+  const { view } = await (await call()).json();
+  expect(view.setupError).toBe(response.error);
+  expect(view.callbackUrl).toBeUndefined();
 });
 
 it("keeps independently authorized merchants separate and preserves locations on same-merchant reconnection", async () => {
@@ -436,6 +437,7 @@ it("distinguishes session, owner, configuration and missing-schema failures with
   expect(response.status).toBe(503);
   const failure = await response.json();
   expect(failure.code).toBe("SQUARE_SCHEMA_UNAVAILABLE");
+  expect(failure.error).toContain("connection storage is missing");
   expect(JSON.stringify(failure)).not.toContain("private database detail");
   vi.stubEnv("SQUARE_SANDBOX_APPLICATION_ID", "");
   response = await call();
@@ -443,8 +445,8 @@ it("distinguishes session, owner, configuration and missing-schema failures with
   expect((await response.json()).view.configured).toBe(false);
   response = await call("connect");
   expect(response.status).toBe(503);
-  expect((await response.json()).error).toBe(
-    "Square connection is not available yet. Contact support.",
+  expect((await response.json()).error).toContain(
+    "SQUARE_SANDBOX_APPLICATION_ID",
   );
 });
 it("validates UTC calendar dates on the server", async () => {
