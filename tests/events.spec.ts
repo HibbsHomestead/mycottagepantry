@@ -10,12 +10,15 @@ async function install(page: import('@playwright/test').Page) {
     }),
   )
 }
-for (const width of [1440, 390])
-  test(`event views and popup remain usable in all light/dark themes at ${width}`, async ({
+for (const viewport of [
+  { width: 1366, height: 768 },
+  { width: 390, height: 844 },
+])
+  test(`event views and popup remain usable in all light/dark themes at ${viewport.width}`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     await install(page)
-    await page.setViewportSize({ width, height: 1000 })
+    await page.setViewportSize(viewport)
     for (const theme of accentThemes)
       for (const mode of ['light', 'dark']) {
         await page.goto(
@@ -42,7 +45,7 @@ for (const width of [1440, 390])
         await expect(dialog).toBeVisible()
         const bounds = await dialog.boundingBox()
         expect(bounds!.x).toBeGreaterThanOrEqual(0)
-        expect(bounds!.width).toBeLessThanOrEqual(width)
+        expect(bounds!.width).toBeLessThanOrEqual(viewport.width)
         await dialog
           .getByRole('button', { name: 'Sales & financials', exact: true })
           .click()
@@ -58,14 +61,18 @@ for (const width of [1440, 390])
         const font = await dialog
           .locator('dt')
           .first()
-          .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
-        expect(font).toBeGreaterThanOrEqual(16)
+          .evaluate(
+            (el) =>
+              parseFloat(getComputedStyle(el).fontSize) /
+              parseFloat(getComputedStyle(document.documentElement).fontSize),
+          )
+        expect(font).toBeGreaterThanOrEqual(1)
         if (
           (theme.id === 'cottage' && mode === 'light') ||
           (theme.id === 'orchard' && mode === 'dark')
         )
           await page.screenshot({
-            path: `docs/reviews/events/financials-${theme.id}-${mode}-${width}.png`,
+            path: testInfo.outputPath(`financials-${theme.id}-${mode}.png`),
             animations: 'disabled',
           })
         await page.keyboard.press('Escape')
@@ -85,8 +92,9 @@ for (const width of [1440, 390])
   })
 test('event editing, CSV export and print report use the current event records', async ({
   page,
-}) => {
+}, testInfo) => {
   await install(page)
+  await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/event-review?theme=orchard&mode=dark#Events/List')
   await page
     .getByRole('button', {
@@ -106,7 +114,7 @@ test('event editing, CSV export and print report use the current event records',
   await page.getByRole('button', { name: 'Export CSV' }).click()
   const download = await downloaded
   expect(download.suggestedFilename()).toBe('event-market.csv')
-  await download.saveAs('docs/reviews/events/synthetic-event-report.csv')
+  await download.saveAs(testInfo.outputPath('synthetic-event-report.csv'))
   await page.evaluate(() => {
     window.print = () => {}
   })
@@ -123,7 +131,7 @@ test('event editing, CSV export and print report use the current event records',
     'rgb(34, 34, 34)',
   )
   await page.pdf({
-    path: 'docs/reviews/events/synthetic-event-report.pdf',
+    path: testInfo.outputPath('synthetic-event-report.pdf'),
     format: 'A4',
     printBackground: true,
   })

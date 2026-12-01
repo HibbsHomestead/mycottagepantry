@@ -26,4 +26,6 @@ Use Radix dialogs with titles/descriptions, visible form labels, focus states, a
 
 Netlify automatically installs and validates this project after edits. Follow the current run's validation restrictions; do not start a server or build when prohibited. Read changed source files for verification. Keep migration files synchronized with schema changes and preserve explicit security triggers when regenerating an unapplied initial migration.
 
+Verify UI changes at 100% browser zoom only: 1366 × 768 laptop, 1920 × 1080 desktop, 820 × 1180 touch tablet and 390 × 844 touch phone. Use isolated fixtures for write-capable flows and distinguish local verification from the deployed revision actually checked.
+
 Future work: expand typed columns and foreign keys for currently foundational entities, invitations/member administration, purchase-order line receiving, inventory lot selection and expiry allocation, draft/reversing journal editor, secure receipt uploads, integrations. Do not present these as implemented.
