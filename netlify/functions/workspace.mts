@@ -8,6 +8,7 @@ import { supportedPrepYieldUnit } from '../../src/lib/prep-yield'
 import { handleItemDeletion } from '../lib/item-deletion-handler'
 import { deliverGraphic } from '../lib/graphic-delivery'
 import { handleEvent } from '../lib/events-handler'
+import { handleBooth } from '../lib/booth-handler'
 import { eventTables, validateAllocations } from '../../src/lib/events'
 import { planGateDecision } from '../lib/plan-feature-gates'
 import { serverEnvironment } from '../lib/runtime-environment'
@@ -485,6 +486,19 @@ export default async (req: Request, context: Context) => {
       manualGrant,
       business.identity_owner,
     )
+    if (requestUrl.searchParams.has('boothLayouts')) {
+      if (!expectedEditorScope) {
+        await client.query('ROLLBACK')
+        return Response.json({ error: 'Reopen your oven to access floor plans.' }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+      }
+      const response = await handleBooth(req, client, org, user.id, role, {
+        plan: resolvedAccess.plan,
+        suspended: resolvedAccess.suspended,
+        activated: resolvedAccess.access?.write ?? !['free_sandbox', 'unassigned'].includes(managedBilling?.source || ''),
+      })
+      await client.query('COMMIT')
+      return response
+    }
     if (requestUrl.searchParams.has('editorDraft')) {
       const kind = requestUrl.searchParams.get('editorDraft') || ''
       const target = requestUrl.searchParams.get('target') || ''

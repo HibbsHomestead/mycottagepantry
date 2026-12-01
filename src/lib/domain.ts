@@ -1297,7 +1297,7 @@ export const allergens = [
   'Soybeans',
   'Sesame',
 ]
-export function csv(rows: Item[]) {
+export function csv(rows: Record<string, unknown>[]) {
   if (!rows.length) return ''
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))]
   return [

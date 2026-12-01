@@ -1376,6 +1376,39 @@ export const subscriptionExpensePayments = pgTable(
 
 // Event relationships reference existing records; they never post stock or money.
 export const events = orgTable('events')
+export const boothPlans = pgTable('booth_plans', {
+  ...base(),
+  archived: boolean().default(false).notNull(),
+  revision: integer().default(1).notNull(),
+}, (table) => [uniqueIndex('booth_plans_org_id').on(table.businessId, table.id)])
+export const boothItems = pgTable('booth_items', {
+  ...base(),
+  planId: text('plan_id').notNull(),
+}, (table) => [
+  uniqueIndex('booth_items_org_plan_id').on(table.businessId, table.planId, table.id),
+  foreignKey({ columns: [table.businessId, table.planId], foreignColumns: [boothPlans.businessId, boothPlans.id] }).onDelete('cascade'),
+])
+export const boothEventLinks = pgTable('booth_event_links', {
+  ...base(),
+  planId: text('plan_id').notNull(),
+  eventId: text('event_id').notNull(),
+  role: text().notNull(),
+}, (table) => [
+  uniqueIndex('booth_event_links_pair').on(table.businessId, table.eventId, table.planId),
+  uniqueIndex('booth_event_primary').on(table.businessId, table.eventId).where(sql`${table.role} = 'primary'`),
+  index('booth_event_links_plan').on(table.businessId, table.planId),
+  check('booth_event_link_role', sql`${table.role} IN ('primary','alternate')`),
+  foreignKey({ columns: [table.businessId, table.planId], foreignColumns: [boothPlans.businessId, boothPlans.id] }),
+  foreignKey({ columns: [table.businessId, table.eventId], foreignColumns: [events.businessId, events.id] }).onDelete('cascade'),
+])
+export const boothLibrary = pgTable('booth_library', {
+  ...base(),
+  actor: text().notNull(),
+}, (table) => [uniqueIndex('booth_library_owner_id').on(table.businessId, table.actor, table.id)])
+export const boothDrafts = pgTable('booth_drafts', {
+  ...base(),
+  actor: text().notNull(),
+}, (table) => [uniqueIndex('booth_drafts_owner_id').on(table.businessId, table.actor, table.id)])
 const eventLink = (
   name: string,
   target: { businessId: AnyPgColumn; id: AnyPgColumn },

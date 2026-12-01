@@ -12,6 +12,7 @@ export const launchPricing = {
   checkoutEnabled: false,
   signupEnabled: true,
   restrictionsEnabled: false,
+  boothPlanLimitsEnabled: true,
   trialEnabled: false,
   plans: [
     {
@@ -22,6 +23,7 @@ export const launchPricing = {
       name: 'Free',
       monthlyUsd: 0,
       users: 5,
+      boothPlanLimit: 3,
       caption: 'A place to start',
       description: 'A small working toolkit. No credit card required.',
       highlights: [
@@ -37,6 +39,7 @@ export const launchPricing = {
     },
     {
       id: 'mixing-bowl',
+      boothPlanLimit: 12,
       assignable: true,
       stripeLiveApproved: true,
       publication: 'draft',
@@ -59,6 +62,7 @@ export const launchPricing = {
     },
     {
       id: 'bakers-bench',
+      boothPlanLimit: null,
       assignable: true,
       stripeLiveApproved: true,
       publication: 'draft',
@@ -78,6 +82,7 @@ export const launchPricing = {
     },
     {
       id: 'cottage-kitchen',
+      boothPlanLimit: null,
       assignable: true,
       stripeLiveApproved: true,
       publication: 'draft',
@@ -100,6 +105,7 @@ export const launchPricing = {
     },
     {
       id: 'cottage-mercantile',
+      boothPlanLimit: null,
       /** Owner-approved launch; provider setup and checkout activation remain separate. */
       assignable: true,
       stripeLiveApproved: true,

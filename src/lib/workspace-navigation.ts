@@ -2,7 +2,7 @@
 export const sectionTabs: Record<string, string[]> = {
   Dashboard: [],
   'Baking Converter': [],
-  Events: ['Month', 'Week', 'Day', 'List'],
+  Events: ['Month', 'Week', 'Day', 'List', 'Booth Layouts'],
   Handmade: [
     'Overview',
     'Materials & Supplies',
