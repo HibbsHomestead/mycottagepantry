@@ -30,6 +30,8 @@ import { Gift, Scissors, Store } from 'lucide-react'
 import { inventoryQuantity } from '@/lib/inventory-quantity'
 import { CalendarDays } from 'lucide-react'
 import { EventsWorkspace } from './events-workspace'
+import { BoothPlanner } from './booth-planner'
+import { flushBoothSaves, hasPendingBoothSave } from '@/lib/booth-session'
 import {
   ApplicationPage,
   PageOverviewOutlet,
@@ -667,6 +669,11 @@ export function WorkspaceApp() {
   }
   function go(name: string, section?: string) {
     const next = destination(name, section)
+    if (hasPendingBoothSave() && destinationHash(next) !== destinationHash(routeRef.current)) {
+      toast.info('Saving the floor plan. Continue once the save is confirmed.')
+      void flushBoothSaves()
+      return
+    }
     if (
       ((labelUnsaved.current && next.section !== 'Labels') ||
         workflowDirty.current ||
@@ -705,6 +712,12 @@ export function WorkspaceApp() {
     const navigate = () => {
       if (lastHash.current && lastHash.current === window.location.hash) return
       const next = parseWorkspaceHash(window.location.hash)
+      if (hasPendingBoothSave()) {
+        window.history.replaceState(null, '', lastHash.current || destinationHash(routeRef.current))
+        toast.info('Saving the floor plan. Continue once the save is confirmed.')
+        void flushBoothSaves()
+        return
+      }
       if (
         navigationGuard.current() &&
         !window.confirm(
@@ -1965,7 +1978,7 @@ export function WorkspaceApp() {
               </p>
             </div>
           </div>
-          {page === 'Events' && (
+          {page === 'Events' && sub !== 'Booth Layouts' && (
             <EventsWorkspace
               state={state}
               role={role}
@@ -2053,6 +2066,7 @@ export function WorkspaceApp() {
               }
             >
               <PageActionsOutlet />
+              {page === 'Events' && sub === 'Booth Layouts' && <BoothPlanner state={state} />}
               <div className="heading-actions">
                 {page === 'Finances' &&
                   !['Finance', 'Purchasing'].includes(route.section) && (
@@ -3886,6 +3900,11 @@ export function WorkspaceApp() {
                 setLogoutBusy(true)
                 setLogoutError('')
                 try {
+                  if (!await flushBoothSaves()) {
+                    setLogoutError('Your floor plan has not reached the server. Reconnect or retry saving before logging out.')
+                    setLogoutBusy(false)
+                    return
+                  }
                   if (demo) {
                     const response = await fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'exit' }) })
                     if (!response.ok) throw new Error('Unable to leave demo')

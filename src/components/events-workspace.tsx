@@ -17,6 +17,8 @@ import { Dialog, DialogContent } from './ui/dialog'
 import { ItemDetailHeader } from './item-detail-layout'
 import './events-workspace.css'
 import { EventCalendar } from './event-calendar'
+import { BoothPlanner } from './booth-planner'
+import { flushBoothSaves, hasPendingBoothSave } from '../lib/booth-session'
 import { validateCalendarChange } from '../lib/event-calendar'
 
 type Props = {
@@ -113,6 +115,10 @@ export function EventsWorkspace({
     return () => window.removeEventListener('hashchange', read)
   }, [])
   function close() {
+    if (hasPendingBoothSave()) {
+      void flushBoothSaves()
+      return
+    }
     if (draft && !window.confirm('Discard unsaved event changes?')) return
     setSelected(null)
     setDraft(null)
@@ -786,6 +792,7 @@ export function EventsWorkspace({
                 <nav className="event-tabs" aria-label="Event sections">
                   {[
                     'Overview',
+                    'Floor plans',
                     'Batch runs',
                     ...(financial
                       ? ['Orders & pickups', 'Sales & financials', 'Expenses']
@@ -797,6 +804,10 @@ export function EventsWorkspace({
                       className={tab === t ? 'btn' : button}
                       aria-current={tab === t ? 'page' : undefined}
                       onClick={() => {
+                        if (hasPendingBoothSave()) {
+                          void flushBoothSaves()
+                          return
+                        }
                         setTab(t)
                         setRecordId('')
                         setError('')
@@ -806,7 +817,9 @@ export function EventsWorkspace({
                     </button>
                   ))}
                 </nav>
-                <div className="event-actions button-row">
+                {tab === 'Floor plans' ? (
+                  <BoothPlanner state={state} eventId={event.id} />
+                ) : <div className="event-actions button-row">
                   {editable && (
                     <>
                       <button
@@ -871,7 +884,7 @@ export function EventsWorkspace({
                       </button>
                     </>
                   )}
-                </div>
+                </div>}
                 {(tab === 'Overview' || tab === 'Print report') && (
                   <div className="event-overview">
                     <section className="event-card">
