@@ -50,7 +50,6 @@ export function ProductSortControl({
 }) {
   return (
     <label className="product-sort-control">
-      Sort
       <select
         aria-label="Sort products"
         value={value}

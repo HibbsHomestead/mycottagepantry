@@ -6,6 +6,7 @@ import type { Item } from '@/lib/domain'
 import { demoData } from '@/lib/demo'
 import { PantryInventory } from './pantry-inventory'
 import { IngredientDetail } from './ingredient-detail'
+import { TooltipProvider } from './ui/tooltip'
 
 const ready: Item = {
   id: 'ready',
@@ -79,8 +80,8 @@ it.each(['cards', 'table'] as const)(
         </>
       )
     }
-    const { unmount } = render(<Inventory />)
-    await user.click(screen.getByRole('button', { name: 'Needs review (2)' }))
+    const { unmount } = render(<TooltipProvider><Inventory /></TooltipProvider>)
+    await user.click(screen.getByRole('tab', { name: 'Needs review 2' }))
     expect(
       screen.queryByText('Ready flour', { exact: true }),
     ).not.toBeInTheDocument()
@@ -101,19 +102,19 @@ it.each(['cards', 'table'] as const)(
       screen.queryByText('Incomplete oil', { exact: true }),
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Needs review (2)' }),
-    ).toHaveAttribute('aria-pressed', 'true')
+      screen.getByRole('tab', { name: 'Needs review 2' }),
+    ).toHaveAttribute('aria-selected', 'true')
     await user.clear(screen.getByRole('textbox', { name: 'Search pantry' }))
     await user.click(screen.getByRole('button', { name: 'Apply saved fixes' }))
     expect(
-      screen.getByRole('button', { name: 'Needs review (0)' }),
+      screen.getByRole('tab', { name: 'Needs review 0' }),
     ).toBeVisible()
     expect(screen.getByText('No items need review.')).toBeVisible()
     unmount()
-    render(<Inventory />)
-    await user.click(screen.getByRole('button', { name: 'Needs review (0)' }))
+    render(<TooltipProvider><Inventory /></TooltipProvider>)
+    await user.click(screen.getByRole('tab', { name: 'Needs review 0' }))
     expect(screen.getByText('No items need review.')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: /^Low stock/ }))
+    await user.click(screen.getByRole('tab', { name: /^Low stock/ }))
     expect(screen.getByText('Ready flour', { exact: true })).toBeVisible()
   },
 )

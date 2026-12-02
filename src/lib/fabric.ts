@@ -1,4 +1,5 @@
 import { convert, number, type Item } from './domain'
+import { signedStockQuantity } from './stock-movement'
 
 export const lengthUnits = ['yd', 'ft', 'in', 'm', 'cm'] as const
 export const isFabric = (item?: Item | null) => item?.materialType === 'fabric'
@@ -103,6 +104,18 @@ export function fabricReceipt(item: Item, data: Record<string, unknown>) {
   }
   return fabricConvert(quantity, String(data.unit), item.unit, item)
 }
+export function fabricAdjustment(item: Item, data: { [key: string]: unknown; quantity?: unknown; unit?: string; type?: string }) {
+  const raw = String(data.quantity).trim()
+  const signed = raw.startsWith('-') && raw.includes('/')
+    ? -number(raw.slice(1), 'Signed adjustment')
+    : number(data.quantity, 'Signed adjustment', -Infinity)
+  const change = signedStockQuantity(data.type, Math.sign(signed) * fabricConvert(Math.abs(signed), data.unit || item.unit, item.unit, item))
+  if (!change) throw new Error('Enter a non-zero adjustment.')
+  const before = Number(item.quantity)
+  if (before + change < -1e-9) throw new Error('Insufficient fabric stock.')
+  return { change, before, after: Math.max(0, before + change) }
+}
+
 export function fabricPurchaseCost(
   data: Record<string, unknown>,
   total: unknown,

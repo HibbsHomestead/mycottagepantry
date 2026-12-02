@@ -56,9 +56,9 @@ for (const width of [1440, 390]) {
     ]) {
       const button = main
         .locator('.inventory-tabs')
-        .getByRole('button', { name: new RegExp('^' + status) })
+        .getByRole('tab', { name: new RegExp('^' + status) })
       await button.click()
-      await expect(button).toHaveAttribute('aria-pressed', 'true')
+      await expect(button).toHaveAttribute('aria-selected', 'true')
     }
     await main
       .getByRole('textbox', { name: 'Search pantry' })
@@ -107,7 +107,7 @@ for (const width of [1440, 390]) {
         nav.getByRole('link', { name: tab, exact: true, includeHidden: true }),
       ).toHaveAttribute('aria-current', 'page')
     }
-    await main.getByRole('button', { name: 'All items', exact: true }).click()
+    await main.getByRole('tab', { name: 'All items', exact: true }).click()
     await expect(
       main.getByRole('textbox', { name: 'Search pantry' }),
     ).toBeVisible()

@@ -22,6 +22,13 @@ const weighted = {
   ],
 }
 
+it.each(['waste', 'spoilage'])('rejects a positive %s and posts a signed case conversion', (type) => {
+  const item = { ...counted, quantity: 40, conversions: [{ from: 'case', to: 'each', amountFrom: 1, amountTo: 4, verified: true }] }
+  expect(() => inventoryAdjustmentPlan(item, { type, quantity: 1, unit: 'case' })).toThrow('reduces stock')
+  expect(inventoryAdjustmentPlan(item, { type, quantity: -1, unit: 'case' })).toMatchObject({ change: -4, resultingQuantity: 36 })
+  expect(() => inventoryAdjustmentPlan(item, { type, quantity: -11, unit: 'case' })).toThrow('Insufficient stock')
+})
+
 it('sets six each as the total while a quantity change adds six each', () => {
   const before = structuredClone(counted)
   expect(

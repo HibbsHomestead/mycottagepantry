@@ -131,16 +131,16 @@ test("preview palettes, responsive rows and existing actions", async ({
     ).toHaveValue("quantity");
     await main
       .locator(".inventory-tabs")
-      .getByRole("button", { name: /^Low stock/ })
+      .getByRole("tab", { name: /^Low stock/ })
       .click();
     await expect(
       main
         .locator(".inventory-tabs")
-        .getByRole("button", { name: /^Low stock/ }),
-    ).toHaveAttribute("aria-pressed", "true");
+        .getByRole("tab", { name: /^Low stock/ }),
+    ).toHaveAttribute("aria-selected", "true");
     await main
       .locator(".inventory-tabs")
-      .getByRole("button", { name: /^All items/ })
+      .getByRole("tab", { name: /^All items/ })
       .click();
     await main
       .getByRole("button", { name: "Print shelf/bin labels (0)", exact: true })

@@ -402,7 +402,7 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
-  :root .app-shell .pantry-v2 > .catalog-toolbar {
+  :root .app-shell .pantry-v2 .catalog-toolbar {
     padding: var(--space-2);
     margin-block-start: var(--space-2);
   }
@@ -437,7 +437,7 @@
       .event-filters,
       .studio-gallery-toolbar
     )
-    label {
+    label:not(.catalog-search) {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -447,7 +447,7 @@
   }
   :root
     .app-shell
-    :is(.catalog-toolbar, .event-filters, .studio-gallery-toolbar)
+    :is(.event-filters:not(.catalog-toolbar), .studio-gallery-toolbar)
     .search-field {
     flex: 1 1 10rem;
     min-width: min(10rem, 100%);
@@ -456,9 +456,8 @@
   :root
     .app-shell
     :is(
-      .catalog-toolbar,
       .event-toolbar,
-      .event-filters,
+      .event-filters:not(.catalog-toolbar),
       .studio-gallery-toolbar
     )
     :is(button, select, .btn, .search-field, input:not(.search-field input)) {
@@ -467,17 +466,13 @@
   }
   :root
     .app-shell
-    :is(.catalog-toolbar, .studio-gallery-toolbar)
+    .studio-gallery-toolbar
     .search-field
     input {
     min-height: 0;
   }
   :root .app-shell .catalog-toolbar .pantry-view-toggle {
     padding: 0;
-  }
-  :root .app-shell .catalog-toolbar .section-category-tools > button {
-    min-inline-size: var(--control-height);
-    inline-size: var(--control-height);
   }
   :root .app-shell .catalog-toolbar .catalog-category-label {
     display: none;

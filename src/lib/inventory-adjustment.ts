@@ -1,9 +1,11 @@
 import { convert, parseQuantity, type Item } from './domain'
+import { signedStockQuantity } from './stock-movement'
 
 export type InventoryAdjustmentInput = {
   quantity?: unknown
   unit?: string
   adjustmentMode?: string
+  type?: string
 }
 
 /** Quantities and costs on the ingredient remain in their original ledger unit. */
@@ -14,6 +16,8 @@ export function inventoryAdjustmentPlan(
   const mode = data.adjustmentMode ?? 'change'
   if (!['change', 'total'].includes(mode))
     throw new Error('Choose quantity change or opening count / set total.')
+  if (mode === 'total' && data.type && data.type !== 'adjustment')
+    throw new Error('Opening counts use the adjustment type.')
   if (item.trackInventory === false)
     throw new Error('Enable stock tracking before adjusting this item.')
   if (data.quantity === '' || data.quantity == null)
@@ -44,7 +48,7 @@ export function inventoryAdjustmentPlan(
     convert(Math.abs(enteredQuantity), enteredUnit, item.unit, item.conversions)
   const resultingQuantity =
     mode === 'total' ? normalized : previousQuantity + normalized
-  const change = mode === 'total' ? normalized - previousQuantity : normalized
+  const change = signedStockQuantity(data.type, mode === 'total' ? normalized - previousQuantity : normalized)
   if (!Number.isFinite(resultingQuantity) || !Number.isFinite(change))
     throw new Error('The stock quantity is too large.')
   if (resultingQuantity < 0)

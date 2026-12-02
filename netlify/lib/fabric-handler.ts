@@ -20,6 +20,7 @@ import {
   isFabric,
   validateFabric,
   fabricReceipt,
+  fabricAdjustment,
   fabricConvert,
   fabricPurchaseCost,
 } from '../../src/lib/fabric'
@@ -345,15 +346,7 @@ export async function handleFabric(
       throw new Error('Explain the fabric adjustment or waste.')
     if (data.type && !['adjustment', 'waste', 'spoilage'].includes(data.type))
       throw new Error('Choose a supported adjustment type.')
-    const raw = String(data.quantity).trim()
-    const signed =
-      raw.startsWith('-') && raw.includes('/')
-        ? -number(raw.slice(1), 'Signed adjustment')
-        : number(data.quantity, 'Signed adjustment', -Infinity)
-    quantity =
-      Math.sign(signed) *
-      fabricConvert(Math.abs(signed), data.unit || item.unit, item.unit, item)
-    if (!quantity) throw new Error('Enter a non-zero adjustment.')
+    quantity = fabricAdjustment(item, data).change
     amount = quantity * item.cost
   }
   if (item.quantity + quantity < -1e-9)

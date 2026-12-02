@@ -242,8 +242,10 @@ beforeAll(async () => {
     ],
   }
   seed.ingredients.push({ id: 'isolated-liner', name: 'Test muffin liner', usedAs: 'supply', unit: 'each', quantity: 100, cost: 0.025, currentCost: 0.025 })
+  seed.ingredients.push({ id: 'waste-fixture', name: 'Fixture container', usedAs: 'packaging', unit: 'each', quantity: 0, cost: 0, threshold: 0, conversions: [{ from: 'case', to: 'each', amountFrom: 1, amountTo: 4, verified: true }] })
   seed.recipes.push({ id: 'isolated-muffins', name: 'Test muffins', yield: 12, yieldUnit: 'each', laborMinutes: 0, laborRate: 0, lines: [{ ingredientId: 'flour', quantity: 120, unit: 'g' }], productionSupplies: [{ ingredientId: 'isolated-liner', quantity: 12, unit: 'each' }] })
   seed.products.push({ id: 'isolated-muffin', name: 'Test muffin', workflow: 'food', recipeId: 'isolated-muffins', unitsPerPackage: 1, price: 3, quantity: 0, cost: 0 })
+  seed.products.push({ id: 'waste-fixture-muffin', name: 'Fixture packed muffin', workflow: 'food', recipeId: 'isolated-muffins', unitsPerPackage: 1, price: 3, quantity: 0, cost: 0, packagingLines: [{ ingredientId: 'waste-fixture', quantity: 1, unit: 'each' }] })
   seed.ingredients.push({ id: 'basket-test-flour', name: 'Basket flour', unit: 'g', quantity: 1000, cost: 0.01, currentCost: 0.01 })
   seed.recipes.push({ id: 'basket-test-bake', name: 'Basket rolls recipe', yield: 4, yieldUnit: 'each', laborMinutes: 12, laborRate: 10, overhead: 0, lines: [{ ingredientId: 'basket-test-flour', quantity: 400, unit: 'g' }] })
   seed.products.push(
@@ -1472,6 +1474,34 @@ it('production supplies persist separately, plan without movements, finalize onc
   const unchanged = await ok()
   expect(unchanged.ledger).toEqual(done.ledger)
   expect(find(unchanged.batches, request.id)).toEqual(find(done.batches, request.id))
+})
+
+it('posts opening stock, signed case waste, receipts and adjustments to the same balance', async () => {
+  session.user = 'production-owner-a'
+  const id = 'waste-fixture'
+  const fixture = find((await ok()).ingredients, id)
+  const opened = await ok('ingredientUpdate', 'ingredients', {
+    ...fixture, expectedUpdatedAt: fixture.updatedAt,
+    openingStock: { enabled: true, operationId: 'waste-fixture-open', unit: 'each', quantity: 40, value: 20.23, date: '2026-11-19' },
+  })
+  expect(find(opened.ingredients, id).quantity).toBe(40)
+  const waste = { id, operationId: 'waste-fixture-damage', type: 'waste', reason: 'Fixture damage', unit: 'case', quantity: 1 }
+  expect((await call('adjust', 'ingredients', waste)).error).toMatch(/reduces stock/)
+  expect((await call('adjust', 'ingredients', { ...waste, quantity: -11 })).error).toMatch(/Insufficient stock/)
+  const posted = await ok('adjust', 'ingredients', { ...waste, quantity: -1 })
+  expect(find(posted.ingredients, id).quantity).toBe(36)
+  const movement = find(posted.ledger, `stock-${waste.operationId}`)
+  expect(movement).toMatchObject({ type: 'waste', unit: 'each', quantity: -4, previousQuantity: 40, resultingQuantity: 36 })
+  expect(movement.amount).toBeCloseTo(-2.023)
+  const received = await ok('receive', 'ingredients', { id, quantity: 1, unit: 'case', price: 2 })
+  expect(find(received.ingredients, id).quantity).toBe(40)
+  const adjusted = await ok('adjust', 'ingredients', { id, reason: 'Fixture count', quantity: -1, unit: 'each' })
+  expect(find(adjusted.ingredients, id).quantity).toBe(39)
+  const batch = 'waste-fixture-production'
+  await ok('productionSave', 'batches', plan(batch, 'waste-fixture-muffin', 12))
+  const produced = await ok('productionComplete', 'batches', { id: batch, output: 12, waste: 0 })
+  expect(find(produced.ingredients, id).quantity).toBe(27)
+  expect(produced.ledger.filter((entry: Item) => entry.ingredientId === id).reduce((sum: number, entry: Item) => sum + entry.quantity, 0)).toBe(27)
 })
 
 it('posts count and weight prep, preserves costs and identity, consumes a partial portion only once, and reverses unused prep', async () => {

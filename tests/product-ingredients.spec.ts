@@ -48,7 +48,8 @@ for (const width of [1440, 390]) {
     await expect(
       section.getByText('×3 · muffin', { exact: false }),
     ).toHaveCount(2)
-    await expect(section.getByText('CONTAINS: WHEAT, MILK')).toBeVisible()
+    await expect(section.getByText('Contains: Milk, Wheat').first()).toBeVisible()
+    await expect(section.getByRole('checkbox')).toHaveCount(0)
     const fits = await section.evaluate(
       (element) => element.scrollWidth <= element.clientWidth,
     )
@@ -56,21 +57,16 @@ for (const width of [1440, 390]) {
     if (width === 1440) {
       await context.grantPermissions(['clipboard-read', 'clipboard-write'])
       await section
-        .getByRole('button', { name: 'Copy ingredient statement' })
+        .getByRole('button', { name: 'Copy ingredients' })
         .first()
         .click()
       await expect(
-        section.getByText('Ingredient statement copied.'),
+        section.getByText('Copied.', { exact: true }),
       ).toBeVisible()
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
         blueberry,
       )
     }
-    if (width === 390)
-      await section
-        .locator('summary')
-        .filter({ hasText: 'Cranberry muffins' })
-        .click()
     await section.evaluate((element) => {
       const dialog = element.closest('[role="dialog"]')!
       dialog.scrollTop +=
@@ -84,21 +80,10 @@ for (const width of [1440, 390]) {
       path: testInfo.outputPath(`product-ingredients-${width}.png`),
       animations: 'disabled',
     })
-    if (width === 390) {
-      await section
-        .locator('summary')
-        .filter({ hasText: 'Blueberry muffins' })
-        .click()
-      await section
-        .locator('summary')
-        .filter({ hasText: 'Cranberry muffins' })
-        .click()
-      await dialog.screenshot({
-        path: testInfo.outputPath('product-ingredients-390-cranberry.png'),
-        animations: 'disabled',
-      })
-    }
-    await section.getByRole('button', { name: 'Open Label Studio' }).click()
+    await section.getByRole('button', { name: 'Review', exact: true }).first().click()
+    const review = page.getByRole('dialog', { name: 'Ingredients & allergens editor' })
+    await expect(review).toBeVisible()
+    await review.getByRole('button', { name: 'Open Label Studio' }).click()
     await page
       .getByRole('button', { name: 'Build actual-size preview' })
       .click()
@@ -107,7 +92,7 @@ for (const width of [1440, 390]) {
     )
     await expect(preview.getByText(blueberry, { exact: true })).toBeVisible()
     await expect(preview.getByText(cranberry, { exact: true })).toBeVisible()
-    await expect(preview.getByText('CONTAINS: WHEAT, MILK')).toBeVisible()
+    await expect(preview.getByText(/Contains:\s*(Milk,\s*Wheat|Wheat,\s*Milk)/i).first()).toBeVisible()
     if (width === 1440)
       await preview
         .locator('article')
@@ -128,16 +113,19 @@ test('shows missing data, the food editor draft, and a separately reviewable man
   const source = single.getByRole('region', {
     name: 'Ingredients & allergens',
   })
+  await expect(source.getByText('Needs review', { exact: true })).toBeVisible()
+  await source.getByText('Needs review', { exact: true }).focus()
+  await expect(source.getByRole('tooltip')).toContainText('Subingredients missing for blueberry fruit.')
+  await expect(source.getByText('Allergens not confirmed', { exact: true })).toBeVisible()
+  const trigger = source.getByRole('button', { name: 'Review', exact: true })
+  await trigger.click()
+  const full = page.getByRole('dialog', { name: 'Ingredients & allergens editor' })
+  await full.getByText('Recipe breakdown · internal quantities').click()
   await expect(
-    source.getByText('Subingredients missing for blueberry fruit.'),
+    full.getByText('Blueberry prep — 60 g', { exact: false }),
   ).toBeVisible()
-  await expect(
-    source.getByText('Allergen information not confirmed.'),
-  ).toBeVisible()
-  await source.getByText('Recipe breakdown · internal quantities').click()
-  await expect(
-    source.getByText('Blueberry prep — 60 g', { exact: false }),
-  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
   await single
     .getByRole('button', { name: 'Edit Product', exact: true })
     .click()
@@ -145,21 +133,22 @@ test('shows missing data, the food editor draft, and a separately reviewable man
   await expect(page.getByText(/Draft product sources/)).toBeVisible()
   await page.keyboard.press('Escape')
   const unlinked = await openProduct(page, missing.name)
-  await expect(
-    unlinked.getByText('No recipe linked.', { exact: true }),
-  ).toBeVisible()
+  await unlinked.getByText('Needs review', { exact: true }).focus()
+  await expect(unlinked.getByRole('tooltip')).toContainText('No recipe linked.')
   await page.goto(workspaceFixtureUrl('Products/Resale'))
   const resale = await openProduct(page, tea.name)
   await expect(
     resale.getByText('Ingredients: black tea, milk powder'),
   ).toBeVisible()
-  await resale
+  await resale.getByRole('button', { name: 'Review', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Ingredients & allergens editor' })
     .getByRole('button', { name: 'Review manufacturer source' })
     .click()
   const editor = page.getByRole('dialog', {
     name: 'Edit Product',
     exact: true,
   })
+  await editor.getByText('Advanced · Manufacturer source', { exact: true }).click()
   const review = editor.getByRole('checkbox', {
     name: /reviewed the manufacturer/,
   })
@@ -168,9 +157,6 @@ test('shows missing data, the food editor draft, and a separately reviewable man
     .getByRole('textbox', { name: 'Manufacturer contains statement' })
     .fill('Milk, soy')
   await expect(review).not.toBeChecked()
-  await expect(
-    editor.getByText('Allergen information not confirmed.'),
-  ).toBeVisible()
 })
 
 test('summarizes collapsed basket issues and identifies non-food and nested contents', async ({
@@ -181,9 +167,8 @@ test('summarizes collapsed basket issues and identifies non-food and nested cont
   await page.goto(workspaceFixtureUrl('Products/Baskets'))
   const mixed = await openProduct(page, basket.name)
   const source = mixed.getByRole('region', { name: 'Ingredients & allergens' })
-  await expect(source.getByText(/1 entry needs source review/)).toBeVisible()
-  await source.locator('summary').filter({ hasText: 'Tea towel' }).click()
-  await expect(source.getByText(/food declarations do not apply/)).toBeVisible()
+  await expect(source.getByText('Needs review', { exact: true })).toBeVisible()
+  await expect(source.getByText(/Tea towel.*Non-food item/)).toBeVisible()
   await mixed.getByRole('button', { name: 'Close', exact: true }).last().click()
   const food = await openProduct(page, foodBasket.name)
   const foodSource = food.getByRole('region', {
@@ -193,7 +178,7 @@ test('summarizes collapsed basket issues and identifies non-food and nested cont
     foodSource.getByText(/Ingredients:.*blueberry fruit/),
   ).toBeVisible()
   await expect(
-    foodSource.getByText(/Ingredients: Chocolate blend/),
+    foodSource.getByText(/Ingredients: cocoa, chips/i),
   ).toBeVisible()
   await food.getByRole('button', { name: 'Close', exact: true }).last().click()
   const outer = await openProduct(page, nested.name)
@@ -204,3 +189,42 @@ test('summarizes collapsed basket issues and identifies non-food and nested cont
     outerSource.getByText('×3 · muffin', { exact: false }),
   ).toHaveCount(2)
 })
+
+test('opens the same review from Label Studio without leaving the design', async ({ page }) => {
+  const { wrapped } = await setup(page)
+  await page.goto(workspaceFixtureUrl('Products/Food'))
+  const product = await openProduct(page, wrapped.name)
+  await product.getByRole('button', { name: 'Review', exact: true }).click()
+  const review = page.getByRole('dialog', { name: 'Ingredients & allergens editor' })
+  await review.getByRole('button', { name: 'Open Label Studio' }).click()
+  const editor = page.getByRole('dialog', { name: 'Create product label' })
+  const setupTool = editor.getByRole('button', { name: 'Setup', exact: true })
+  await expect(setupTool).toBeVisible()
+  if (await setupTool.getAttribute('aria-pressed') !== 'true') await setupTool.click()
+  const fromStudio = editor.getByRole('button', { name: 'Review product ingredients & allergens' })
+  await fromStudio.click()
+  await expect(review.getByRole('checkbox', { name: 'Wheat' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(fromStudio).toBeFocused()
+})
+
+for (const [width, height] of [[820, 1180], [390, 844]]) {
+  test.describe(`label-style product copy at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, deviceScaleFactor: 1 })
+    test('wraps a long declaration and leaves unsaved allergen suggestions unprinted', async ({ page }, testInfo) => {
+      const { tea } = await setup(page)
+      tea.supplierLabelSource.declaration = `Ingredients: ${'Black tea extract, dried milk powder, whole lemon zest, natural vanilla extract, dried cranberry pieces, cane sugar. '.repeat(4).trim()}`
+      delete tea.allergenSelection
+      await page.goto(workspaceFixtureUrl('Products/Resale'))
+      const dialog = await openProduct(page, tea.name)
+      const copy = dialog.getByRole('region', { name: 'Ingredients & allergens' })
+      await expect(copy.getByText(tea.supplierLabelSource.declaration)).toBeVisible()
+      await expect(copy.getByText('Allergens not confirmed', { exact: true })).toBeVisible()
+      await expect(copy.getByText(/^Contains:/)).toHaveCount(0)
+      expect(await copy.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+      await copy.screenshot({ path: testInfo.outputPath('long-product-copy.png') })
+      await copy.getByRole('button', { name: 'Review', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: 'Ingredients & allergens editor' })).toBeVisible()
+    })
+  })
+}

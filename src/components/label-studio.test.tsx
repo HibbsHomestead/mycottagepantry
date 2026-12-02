@@ -27,6 +27,7 @@ it('makes a copy of a starter, edits dynamic elements, and keeps secondary outpu
     screen.getByRole('navigation', { name: 'Labels sections' }),
   ).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Design' }))
   await user.click(
     screen.getByRole('button', { name: 'Choose a starting design (optional)' }),
   )
@@ -35,10 +36,12 @@ it('makes a copy of a starter, edits dynamic elements, and keeps secondary outpu
   expect(
     screen.getByRole('img', { name: 'Homestead bold' }),
   ).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Fields' }))
   await user.selectOptions(
     screen.getByLabelText('Dynamic field'),
     'batch.number',
   )
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   expect(screen.getByLabelText('Data binding')).toHaveValue('batch.number')
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   expect(screen.queryByLabelText('Data binding')).not.toBeInTheDocument()
@@ -83,7 +86,10 @@ it('offers the saved business disclaimer on either side with editable typography
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Setup' }))
   await user.selectOptions(screen.getByLabelText('Label format'), 'front-back')
+  await user.click(screen.getByRole('button', { name: 'Fields' }))
+  await user.click(screen.getByRole('button', { name: 'Toggle properties' }))
   for (const side of ['Front', 'Back']) {
     await user.click(screen.getByRole('button', { name: side }))
     await user.selectOptions(
@@ -119,6 +125,7 @@ it('moves, resizes and rotates on the canvas with one undo step per drag', async
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Design' }))
   await user.click(
     screen.getByRole('button', { name: 'Choose a starting design (optional)' }),
   )
@@ -133,6 +140,7 @@ it('moves, resizes and rotates on the canvas with one undo step per drag', async
   })
   fireEvent.pointerDown(target, at(0, 0))
   fireEvent.pointerUp(paper, at(0, 0))
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   const rotation = () =>
     Number((screen.getByLabelText('Rotation (°)') as HTMLInputElement).value)
   const x = () =>
@@ -193,10 +201,12 @@ it('aligns with undo, synchronizes layers, and deselects only editor backgrounds
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Fields' }))
   await user.selectOptions(
     screen.getByLabelText('Dynamic field'),
     'business.name',
   )
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   const overlay = () => document.querySelector('[data-selection-overlay]')
   expect(overlay()).not.toBeNull()
   expect(
@@ -218,7 +228,9 @@ it('aligns with undo, synchronizes layers, and deselects only editor backgrounds
   )
   await user.click(screen.getByRole('button', { name: 'Left' }))
   expect(screen.getByLabelText('X position (in)')).toHaveValue(0)
+  await user.click(screen.getByText('View', { selector: 'summary' }))
   await user.click(screen.getByLabelText('Safe area', { selector: 'input' }))
+  await user.click(screen.getByLabelText('Rulers', { selector: 'input' }))
   expect(screen.getByLabelText('Alignment reference')).toHaveValue('edges')
   expect(overlay()).not.toBeNull()
   await user.click(document.querySelector('.studio-position-advanced summary')!)
@@ -244,7 +256,7 @@ it('aligns with undo, synchronizes layers, and deselects only editor backgrounds
   dialog.remove()
   await user.keyboard('{Escape}')
   expect(overlay()).toBeNull()
-  expect(screen.getByText('Select an element to edit')).toBeInTheDocument()
+  expect(screen.getByText('Select an element on the canvas or in Layers.')).toBeInTheDocument()
   const target = document.querySelector('.studio-paper [data-element]')!
   fireEvent.pointerDown(target, {
     button: 0,
@@ -302,7 +314,7 @@ it('aligns with undo, synchronizes layers, and deselects only editor backgrounds
   expect(overlay()).toBeNull()
 })
 
-it('uses submenu thumbnails to switch sides without discarding edits or undo history', async () => {
+it('uses canvas thumbnails to switch sides without discarding edits or undo history', async () => {
   const user = userEvent.setup()
   render(
     <LabelStudio
@@ -317,11 +329,13 @@ it('uses submenu thumbnails to switch sides without discarding edits or undo his
     screen.getByRole('button', { name: 'Front', pressed: true }),
   ).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Setup' }))
   await user.selectOptions(screen.getByLabelText('Label format'), 'front-back')
   const front = screen.getByRole('button', { name: 'Front' })
   const back = screen.getByRole('button', { name: 'Back' })
-  expect(front.closest('nav')).toHaveAttribute('aria-label', 'Labels sections')
+  expect(front.closest('.studio-pages-strip')).not.toBeNull()
   expect(back.closest('.studio-left')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Fields' }))
   await user.selectOptions(
     screen.getByLabelText('Dynamic field'),
     'business.name',
@@ -381,6 +395,7 @@ it('moves the single side switcher above the canvas when the submenu collapses',
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Setup' }))
   await user.selectOptions(screen.getByLabelText('Label format'), 'front-back')
   const front = screen.getByRole('button', { name: 'Front' })
   expect(front.closest('nav')).toBeNull()
@@ -415,6 +430,7 @@ it('keeps source checks collapsed, deduplicated and independent of side selectio
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Setup' }))
   await user.selectOptions(screen.getByLabelText('Label format'), 'front-back')
   await user.clear(screen.getByLabelText('Label name'))
   await user.type(screen.getByLabelText('Label name'), 'Unsaved check draft')

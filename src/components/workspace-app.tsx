@@ -23,6 +23,7 @@ import { ProductFormBody } from './product-form-body'
 import { ActionTip } from './action-tip'
 import {
   CatalogAction,
+  CatalogSearch,
   CatalogViewToggle,
   useCatalogView,
 } from './catalog-controls'
@@ -82,7 +83,8 @@ import { planGateDecision } from '../../netlify/lib/plan-feature-gates'
 import { KitEditor } from './kit-editor'
 import { KitCostCards } from './kit-cost-cards'
 import { KitIncludedProducts } from './kit-included-products'
-import { ProductIngredients } from './product-ingredients'
+import { ProductIngredients, ProductLabelCopy } from './product-ingredients'
+import { WorkspaceTabs } from './workspace-tabs'
 import { labelsForProduct } from '@/lib/saved-labels'
 import { ProductLabelsInfo } from './product-labels'
 import { RecipeComponentPicker } from './recipe-component-picker'
@@ -138,7 +140,6 @@ import {
 } from '@/lib/recipe-type'
 import { RecipeDetail } from '@/components/recipe-detail'
 import { ProductLinkImport } from '@/components/product-link-import'
-import { Upload } from 'lucide-react'
 import { RecipeImport } from '@/components/recipe-import'
 import { duplicateBarcodes } from '@/lib/ingredients'
 import { FinanceWorkspace } from '@/components/finance-workspace'
@@ -438,6 +439,21 @@ export function WorkspaceApp() {
   const labelUnsaved = useRef(false)
   const workflowDirty = useRef(false)
   const [detailLabelFlow, setDetailLabelFlow] = useState<{ productId: string; labelId: string } | null>(null)
+  const [ingredientReviewId, setIngredientReviewId] = useState('')
+  const ingredientReviewTrigger = useRef<HTMLElement | null>(null)
+  const ingredientReviewSource = useRef<((kind: string, item?: Item) => boolean) | undefined>(undefined)
+  const ingredientReviewProduct = state.products.find((product) => product.id === ingredientReviewId)
+  function openIngredientReview(id: string, navigate?: (kind: string, item?: Item) => boolean) {
+    ingredientReviewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    ingredientReviewSource.current = navigate
+    setIngredientReviewId(id)
+  }
+  function openIngredientReviewSource(kind: string, item: Item) {
+    const navigate = ingredientReviewSource.current
+    if (navigate && !navigate(kind, item)) return
+    setIngredientReviewId('')
+    if (!navigate) open(kind, item)
+  }
   const [assortmentContext, setAssortmentContext] = useState<{ productId?: string; batchId?: string }>()
   const [productDetailReturn, setProductDetailReturn] = useState<string | null>(
     null,
@@ -1727,7 +1743,7 @@ export function WorkspaceApp() {
       Settings: ['Edit business', 'settings'],
     } as Record<string, string[]>
   )[page]
-  const activeNavigation = page === 'Recipes' ? 'Recipes' : route.section
+  const activeNavigation = route.section
   if (!ready) return <OvenLoading error={error} retry={() => void load()} />
   return (
     <ItemCopyProvider enabled={ready && ['Owner', 'Manager'].includes(role)} onCopy={(table, item) => {
@@ -1782,7 +1798,7 @@ export function WorkspaceApp() {
             <a
               key={name}
               href={destinationHash(destination(name))}
-              className={`nav-item ${['Handmade', 'Resale'].includes(name) ? 'trade-nav-emphasis' : ''} ${activeNavigation === name ? 'active' : ''}`}
+              className={`nav-item ${activeNavigation === name ? 'active' : ''}`}
               aria-current={activeNavigation === name ? 'page' : undefined}
               onClick={(event) => {
                 if (!event.metaKey && !event.ctrlKey && !event.shiftKey) {
@@ -1979,23 +1995,9 @@ export function WorkspaceApp() {
             </div>
           </div>
           {page === 'Events' && (
-            <>
-              <nav className="page-action-toolbar" aria-label="Events sections">
-                <a
-                  className={sub !== 'Booth Layouts' ? 'btn' : 'btn secondary'}
-                  aria-current={sub !== 'Booth Layouts' ? 'page' : undefined}
-                  href={destinationHash(destination('Events', sub === 'Booth Layouts' ? 'Month' : sub))}
-                >
-                  Calendar
-                </a>
-                <a
-                  className={sub === 'Booth Layouts' ? 'btn' : 'btn secondary'}
-                  aria-current={sub === 'Booth Layouts' ? 'page' : undefined}
-                  href={destinationHash(destination('Events', 'Booth Layouts'))}
-                >
-                  Booth Layouts
-                </a>
-              </nav>
+            <WorkspaceTabs label="Events sections" value={sub === 'Booth Layouts' ? 'Booth Layouts' : 'Calendar'}
+              tabs={['Calendar', 'Booth Layouts'].map((value) => ({ value, label: value }))}
+              onChange={(value) => go('Events', value === 'Calendar' ? (sub === 'Booth Layouts' ? 'Month' : sub) : value)}>
               {sub === 'Booth Layouts' ? (
                 <BoothPlanner state={state} />
               ) : (
@@ -2011,7 +2013,7 @@ export function WorkspaceApp() {
                   }}
                 />
               )}
-            </>
+            </WorkspaceTabs>
           )}
           <PageOverviewOutlet />
           {route.section === 'Inventory' && route.tab === 'Overview' && <p className="form-hint">Business-wide pantry stock: ingredients, materials, packaging, and supplies. Finished sellable stock is shown in its own workspace.</p>}
@@ -2063,7 +2065,7 @@ export function WorkspaceApp() {
                     <a
                       key={tab}
                       href={destinationHash(destination(route.section, tab))}
-                      className={`${route.section === 'Products' && ['Handmade', 'Resale'].includes(tab) ? 'trade-nav-emphasis' : ''} ${route.tab === tab ? 'active' : ''}`}
+                      className={route.tab === tab ? 'active' : ''}
                       aria-current={route.tab === tab ? 'page' : undefined}
                       onClick={(event) => {
                         if (
@@ -2302,19 +2304,9 @@ export function WorkspaceApp() {
               )}
               {page === 'Recipes' && (
                 <div className="catalog-page">
-                  <div className="recipe-type-navigation">
-                    <div className="recipe-type-filters" role="group" aria-label="Recipe type filter">
-                      {recipeTypeFilters.map(({ value, label }) => (
-                        <button key={value} type="button" aria-pressed={recipeTypeFilter === value} onClick={() => setRecipeTypeFilter(value)}>
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="muted">
-                      <strong>Recipes:</strong> Used to make finished products.{' '}
-                      <strong>Compound &amp; Prep:</strong> Prepared components used inside other recipes.
-                    </p>
-                  </div>
+                  <WorkspaceTabs label="Recipe type filter" value={recipeTypeFilter}
+                    tabs={recipeTypeFilters.map((tab) => ({ ...tab, count: tab.value === 'all' ? recipes.length : undefined }))}
+                    onChange={setRecipeTypeFilter}>
                   {!!prepFlagConflicts.length && (
                     <details className="recipe-type-review">
                       <summary>{prepFlagConflicts.length} recipe type {prepFlagConflicts.length === 1 ? 'needs' : 'need'} review</summary>
@@ -2330,44 +2322,11 @@ export function WorkspaceApp() {
                       view={recipesView}
                       onView={setRecipesView}
                     />
-                    <div
-                      className="inventory-tool-actions inventory-primary-actions recipe-create-actions"
-                      role="group"
-                      aria-label="Recipe actions"
-                    >
-                      {[recipeTypeFilter === 'prep', recipeTypeFilter !== 'prep'].map((prep, index) => (
-                        <CatalogAction
-                          key={String(prep)}
-                          label={prep ? 'Create compound/prep recipe' : 'Create recipe'}
-                          primary={index === 0}
-                          onClick={() => open('recipe', undefined, false, prep)}
-                        >
-                          <Plus size={21} />
-                        </CatalogAction>
-                      ))}
-                      <CatalogAction
-                        label="Import recipe"
-                        onClick={() => open('recipe-import')}
-                      >
-                        <Upload size={21} />
-                      </CatalogAction>
-
-                    </div>
-
-                    <label className="field recipe-search">
-                      <span>Search recipes</span>
-                      <div className="search-field">
-                        <Search size={17} />
-                        <input
-                          aria-label="Search recipes"
-                          placeholder="Find a recipe or prep…"
+                    <CatalogSearch label="Search recipes"
+                          placeholder="Find recipes…"
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
-                        />
-                      </div>
-                    </label>
-                    <label className="field">
-                      <span>Filter by recipe category</span>
+                    />
                       <select
                         aria-label="Filter by recipe category"
                         value={recipeCategoryFilter}
@@ -2384,14 +2343,15 @@ export function WorkspaceApp() {
                           </option>
                         ))}
                       </select>
-                    </label>
-
-                      <CatalogAction
-                        label="Export recipes"
-                        onClick={() => exportData('recipes')}
-                      >
-                        <Download size={21} />
-                      </CatalogAction>
+                    <Btn onClick={() => open('recipe', undefined, false, false)}><Plus size={16} /> Create recipe</Btn>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild><button className="btn secondary" type="button" aria-label="More recipe actions">More <ChevronDown size={16} /></button></DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="workspace-menu">
+                        <DropdownMenuItem onSelect={() => open('recipe', undefined, false, true)}>Create compound/prep recipe</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => open('recipe-import')}>Import recipe</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => exportData('recipes')}>Export recipes</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                     <SectionCategoryTools
                       workspace={state}
                       scope="recipes"
@@ -2399,9 +2359,9 @@ export function WorkspaceApp() {
                       onSettings={categorySettings}
                       compact
                     />
-                    <Badge>{visibleRecipes.length} recipes &amp; preps</Badge>
+                    <small className="catalog-count" aria-live="polite">{visibleRecipes.length} {visibleRecipes.length === 1 ? 'result' : 'results'}</small>
                   </div>
-                  {recipesView === 'table' ? (
+                  {visibleRecipes.length === 0 ? <p className="empty-state" role="status">{recipeEmptyMessage}</p> : recipesView === 'table' ? (
                     <div
                       className="catalog-table-region"
                       role="region"
@@ -2490,17 +2450,11 @@ export function WorkspaceApp() {
                               </tr>
                             )
                           })}
-                          {!visibleRecipes.length && (
-                            <tr>
-                              <td colSpan={9}>{recipeEmptyMessage}</td>
-                            </tr>
-                          )}
                         </tbody>
                       </table>
                     </div>
                   ) : (
                     <div className="recipe-grid">
-                      {!visibleRecipes.length && <p role="status">{recipeEmptyMessage}</p>}
                       {visibleRecipes.map((r) => {
                         let cost = 0,
                           warning = ''
@@ -2512,27 +2466,14 @@ export function WorkspaceApp() {
                         return (
                           <article className="panel recipe-card" key={r.id}>
                             <button type="button" className="recipe-card-open" aria-label={`View ${r.name}`} onClick={() => open('recipe-detail', r)}>
-                            <div className="recipe-cover">
-                              <PantryPhoto
-                                item={r}
-                                assets={state.graphic_assets}
-                                kind="recipe"
-                                recipeCategories={recipeCategoryOptions}
-                              />
-                              <span className="recipe-category">
-                                {recipeCategoryLabel(r, recipeCategoryOptions)}
-                              </span>
-                            </div>
                             <div className="recipe-card-body">
                               <div className="recipe-card-title">
                                 <h2>{r.name}</h2>
                                 <ArrowUpRight size={17} />
                               </div>
-                              <RecipeTypeBadge recipe={r} />
-                              {r.description && <p>{r.description}</p>}
-                              {r.compound === true && (
-                                <p className="muted">Used in {componentUsage.get(r.id)?.length || 0} {(componentUsage.get(r.id)?.length || 0) === 1 ? 'recipe' : 'recipes'}</p>
-                              )}
+                              <div className="recipe-card-type"><RecipeTypeBadge recipe={r} />
+                                {r.compound === true && <small>Used in {componentUsage.get(r.id)?.length || 0} {(componentUsage.get(r.id)?.length || 0) === 1 ? 'recipe' : 'recipes'}</small>}
+                              </div>
                               <div className="recipe-meta">
                                 <span>
                                   <CookingPot size={14} />
@@ -2574,6 +2515,7 @@ export function WorkspaceApp() {
                       })}
                     </div>
                   )}
+                  </WorkspaceTabs>
                 </div>
               )}
               {page === 'Products & Pricing' && (
@@ -2655,15 +2597,11 @@ export function WorkspaceApp() {
                             </DropdownMenu>
                           )}
                         </div>
-                        <label className="search-field">
-                          <Search size={17} />
-                          <input
-                            aria-label="Search products"
+                        <CatalogSearch label="Search products"
                             placeholder="Find a product…"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                          />
-                        </label>
+                        />
                         <SectionCategoryTools
                           compact
                           filterScopes={[
@@ -2710,16 +2648,12 @@ export function WorkspaceApp() {
                           </p>
                         </div>
                       </div>
-                      <div className="toolbar">
-                        <div className="search-field">
-                          <Search size={17} />
-                          <input
-                            aria-label="Search products"
+                      <div className="toolbar catalog-toolbar">
+                        <CatalogSearch label="Search products"
                             placeholder="Find a product…"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                          />
-                        </div>
+                        />
                         <PageActions>
                           {' '}
                           <Btn secondary onClick={exportCatalogProducts}>
@@ -3072,6 +3006,7 @@ export function WorkspaceApp() {
               {page === 'Labels' && sub !== 'Assortments' && (
                 <LabelStudio
                   onOpenSource={open}
+                  onReviewProductIngredients={openIngredientReview}
                   onReviewAllergens={mutate}
                   initialProductId={labelProduct}
                   initialLabelId={labelDesign}
@@ -6231,29 +6166,10 @@ export function WorkspaceApp() {
               ) : undefined}
               lowerDetails={
                 <>
-                  <ProductIngredients
+                  <ProductLabelCopy
                     workspace={state}
                     product={state.products.find((product) => product.id === selected.id) || selected}
-                    onReviewAllergens={ready && ['Owner', 'Manager'].includes(role) ? mutate : undefined}
-                    onReviewIngredient={(item) => open('ingredient-detail', item)}
-                    onReviewProduct={(product) => {
-                      if (product.id !== selected.id) {
-                        setKitContext(selected.id)
-                        open('product-detail', product)
-                      } else {
-                        open(
-                          product.workflow === 'resale' ? 'trade-product-source' : 'product',
-                          product,
-                        )
-                      }
-                    }}
-                    onOpenLabels={() => {
-                      if (selected.workflow === 'kit') openAssortment(selected.id)
-                      else setDetailLabelFlow({
-                        productId: selected.id,
-                        labelId: labelsForProduct(state, selected)[0]?.id || '',
-                      })
-                    }}
+                    onReview={() => openIngredientReview(selected.id)}
                   />
                   {selected.workflow === 'kit' && <>
                     <KitIncludedProducts
@@ -6585,7 +6501,28 @@ export function WorkspaceApp() {
           {modal === 'help' && <SupportHelper />}
         </DialogContent>
       </Dialog>
-      {detailLabelFlow && <ProductLabelFlow productId={detailLabelFlow.productId} labelId={detailLabelFlow.labelId} workspace={state} onWorkspace={setState} ready={ready} role={role} onReviewAllergens={mutate} onOpenSource={open} close={() => setDetailLabelFlow(null)} />}
+      {detailLabelFlow && <ProductLabelFlow productId={detailLabelFlow.productId} labelId={detailLabelFlow.labelId} workspace={state} onWorkspace={setState} ready={ready} role={role} onReviewAllergens={mutate} onOpenSource={open} onReviewProductIngredients={openIngredientReview} close={() => setDetailLabelFlow(null)} />}
+      {ingredientReviewProduct && <Dialog open onOpenChange={(visible) => { if (!visible) setIngredientReviewId('') }}>
+        <DialogContent className="app-dialog wide-dialog" onCloseAutoFocus={(event) => {
+          const trigger = ingredientReviewTrigger.current
+          if (trigger?.isConnected) { event.preventDefault(); trigger.focus() }
+        }}>
+          <DialogTitle>Ingredients &amp; allergens editor</DialogTitle>
+          <DialogDescription>Review the current sources for {ingredientReviewProduct.name}.</DialogDescription>
+          <ProductIngredients workspace={state} product={ingredientReviewProduct}
+            onReviewAllergens={ready && ['Owner', 'Manager'].includes(role) ? mutate : undefined}
+            onReviewIngredient={(item) => openIngredientReviewSource('ingredient-detail', item)}
+            onReviewProduct={(product) => {
+              if (product.id !== ingredientReviewId) setIngredientReviewId(product.id)
+              else openIngredientReviewSource(product.workflow === 'resale' ? 'trade-product-source' : 'product', product)
+            }}
+            onOpenLabels={detailLabelFlow || page === 'Labels' ? undefined : () => {
+              setIngredientReviewId('')
+              if (ingredientReviewProduct.workflow === 'kit') openAssortment(ingredientReviewProduct.id)
+              else setDetailLabelFlow({ productId: ingredientReviewProduct.id, labelId: labelsForProduct(state, ingredientReviewProduct)[0]?.id || '' })
+            }} />
+        </DialogContent>
+      </Dialog>}
 
       {previewProduct && (
         <LabelPreviewDialog

@@ -1,8 +1,16 @@
 import { useState, type ComponentProps } from 'react'
 import { ActionTip } from './action-tip'
+import { Search } from 'lucide-react'
 import './inventory-tools.css'
 import './pantry-cards.css'
 import './catalog-controls.css'
+
+export function CatalogSearch({ label, ...props }: ComponentProps<'input'> & { label: string }) {
+  return <label className="search-field catalog-search">
+    <Search size={17} aria-hidden="true" />
+    <input {...props} type="text" enterKeyHint="search" aria-label={label} />
+  </label>
+}
 
 export function CatalogAction({
   label,

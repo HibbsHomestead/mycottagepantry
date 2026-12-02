@@ -22,7 +22,7 @@ import {
   FabricPriceFields,
 } from './fabric-fields'
 import { ItemPhotoField } from './item-photo-field'
-import { fabricUnitOptions } from '@/lib/fabric'
+import { fabricAdjustment, fabricUnitOptions } from '@/lib/fabric'
 import { stockPrepUnavailable } from '@/lib/stock-prep'
 import { convert, money, type Item, type Workspace } from '@/lib/domain'
 import { precise } from '@/lib/ingredients'
@@ -107,6 +107,12 @@ export function FabricDialog({
     !!inventoryPackagePreview({ ...draft, purchasePriceReviewRequired: false })
       .error
   const canWrite = manager || (role === 'Production Staff' && !edit && !remnant)
+  let adjustmentPreview: ReturnType<typeof fabricAdjustment> | undefined
+  let adjustmentError = ''
+  if (kind === 'fabric-adjust' && draft.quantity !== '') {
+    try { adjustmentPreview = fabricAdjustment(item, draft) }
+    catch (failure) { adjustmentError = (failure as Error).message }
+  }
   useEffect(() => {
     onDirty(dirty)
     return () => onDirty(false)
@@ -456,6 +462,7 @@ export function FabricDialog({
               setBusy(true)
               setError('')
               try {
+                if (kind === 'fabric-adjust') fabricAdjustment(item, draft)
                 if (edit && draft.fabricPurchaseChanged)
                   inventoryPackagePlan(draft)
                 await mutate(
@@ -757,6 +764,8 @@ export function FabricDialog({
                       </select>
                     </label>
                   )}
+                  {adjustmentPreview && <p className="calculation-box" aria-live="polite">This will {adjustmentPreview.change < 0 ? 'reduce' : 'increase'} stock from {inventoryQuantity(adjustmentPreview.before)} to {inventoryQuantity(adjustmentPreview.after)} {item.unit}.</p>}
+                  {adjustmentError && <FormErrorNotice message={adjustmentError} />}
                 </>
               )}
             </fieldset>

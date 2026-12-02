@@ -314,9 +314,6 @@
 }
 
 /* Inventory's summary sits above the two-column section workspace. */
-.inventory-layout-page .pantry-v2 > .toolbar {
-  align-items: end;
-}
 .inventory-layout-page .section-category-tools {
   margin: 0;
   gap: 6px;

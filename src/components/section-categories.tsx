@@ -448,7 +448,7 @@ export function SectionCategoryTools({
     <div className="section-category-tools">
       {onFilter && (
         <label>
-          Filter by category
+          {!compact && 'Filter by category'}
           <select
             aria-label="Filter by category"
             value={value || 'all'}

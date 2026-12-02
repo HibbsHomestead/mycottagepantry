@@ -8,6 +8,7 @@ import {
   type InventoryAdjustmentInput,
 } from '@/lib/inventory-adjustment'
 import type { ReactNode } from 'react'
+import { stockMovementDirection } from '@/lib/stock-movement'
 
 function Field({
   label,
@@ -38,6 +39,7 @@ export function IngredientStockAdjustment({
 }) {
   const unit = item.storageUnit || item.unit
   const total = draft.adjustmentMode === 'total'
+  const decrease = stockMovementDirection(draft.type) < 0
   let current = 'Balance unavailable'
   let preview = ''
   let error = ''
@@ -53,7 +55,7 @@ export function IngredientStockAdjustment({
     current = `${inventoryQuantity(convert(item.quantity, item.unit, unit, item.conversions))} ${unit} on hand`
     if (draft.quantity !== '' && draft.quantity != null) {
       const plan = inventoryAdjustmentPlan(item, { ...draft, unit })
-      preview = `Resulting balance: ${precise(plan.resultingInventoryQuantity)} ${unit} (${precise(plan.inventoryQuantity)} ${unit} change).`
+      preview = `Resulting balance: ${precise(plan.resultingInventoryQuantity)} ${unit} (${precise(plan.inventoryQuantity)} ${unit} change).${plan.change < 0 ? ` This will reduce stock from ${precise(plan.previousInventoryQuantity)} to ${precise(plan.resultingInventoryQuantity)} ${unit}.` : ''}`
     }
   } catch (e) {
     error = (e as Error).message
@@ -85,13 +87,15 @@ export function IngredientStockAdjustment({
         hint={
           total
             ? 'Sets the entire balance to this count. It does not add the count to existing stock.'
-            : 'Adds to the current balance. Use a negative number to remove stock, e.g. -0.5. For an opening count, choose set total balance.'
+            : decrease ? 'Enter a negative quantity to remove stock, for example -4.'
+              : 'Use a positive number to add stock or a negative number to remove it.'
         }
       >
         <input
           type="number"
           step="any"
           min={total ? 0 : undefined}
+          max={decrease && !total ? 0 : undefined}
           required
           value={String(draft.quantity ?? '')}
           onChange={(e) => change('quantity', e.target.value)}

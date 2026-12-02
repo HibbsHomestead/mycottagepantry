@@ -20,6 +20,7 @@ export function ProductLabelFlow({
   role,
   onReviewAllergens,
   onOpenSource,
+  onReviewProductIngredients,
   close,
 }: {
   productId: string
@@ -30,6 +31,7 @@ export function ProductLabelFlow({
   role: string
   onReviewAllergens?: ReviewMutation
   onOpenSource?: (kind: string, item?: Item) => void
+  onReviewProductIngredients?: (productId: string, openSource: (kind: string, item?: Item) => boolean) => void
   close: () => void
 }) {
   const dirty = useRef(false)
@@ -37,6 +39,12 @@ export function ProductLabelFlow({
   const dismiss = () => {
     if (!dirty.current || window.confirm('Discard unsaved label changes?'))
       close()
+  }
+  const openSource = (kind: string, item?: Item) => {
+    if (!onOpenSource || (dirty.current && !window.confirm('Leave this label editor with unsaved changes?'))) return false
+    close()
+    onOpenSource(kind, item)
+    return true
   }
   return (
     <Dialog
@@ -66,11 +74,8 @@ export function ProductLabelFlow({
           ready={ready}
           role={role}
           onReviewAllergens={onReviewAllergens}
-          onOpenSource={onOpenSource && ((kind, item) => {
-            if (dirty.current && !window.confirm('Leave this label editor with unsaved changes?')) return
-            close()
-            onOpenSource(kind, item)
-          })}
+          onReviewProductIngredients={onReviewProductIngredients && ((id) => onReviewProductIngredients(id, openSource))}
+          onOpenSource={onOpenSource && openSource}
           initialProductId={productId}
           initialLabelId={labelId}
           initialCreateRequest={createRequest}

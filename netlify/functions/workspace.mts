@@ -135,6 +135,7 @@ import {
   assertCountUnchanged,
 } from '../../src/lib/inventory-count'
 import { inventoryAdjustmentPlan } from '../../src/lib/inventory-adjustment'
+import { signedStockQuantity } from '../../src/lib/stock-movement'
 import { updateProductRecipe } from '../../src/lib/product-recipe-links'
 import { handleCottageAssistant } from '../lib/cottage-assistant-handler'
 import { fetchRecipeUrl } from '../lib/recipe-import'
@@ -1089,6 +1090,7 @@ export default async (req: Request, context: Context) => {
           ],
         )
       } else if (table === 'ledger') {
+        signedStockQuantity(item, Number(item.quantity))
         await client.query(
           'INSERT INTO ledger(id,business_id,data,ingredient_id,product_id) VALUES($1,$2,$3,$4,$5)',
           [
@@ -5488,12 +5490,6 @@ export default async (req: Request, context: Context) => {
               throw new Error(
                 'Stock or inventory units changed. Reopen the adjustment and review the balance before saving.',
               )
-            if (
-              data.adjustmentMode === 'total' &&
-              data.type &&
-              data.type !== 'adjustment'
-            )
-              throw new Error('Opening counts use the adjustment type.')
             adjustment = inventoryAdjustmentPlan(i, data)
             change = adjustment.change
             costChange = change * i.cost

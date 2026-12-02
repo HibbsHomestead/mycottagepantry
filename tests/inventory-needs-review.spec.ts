@@ -90,7 +90,7 @@ for (const width of [390, 1440]) {
     await page.goto(workspaceFixtureUrl('Inventory/Ingredients'))
     const inventory = page.locator('.pantry-v2')
     await inventory
-      .getByRole('button', { name: 'Needs review (2)', exact: true })
+      .getByRole('tab', { name: 'Needs review 2', exact: true })
       .click()
     await expect(
       inventory.getByText('Ready flour', { exact: true }),
@@ -153,13 +153,13 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: 'Close ingredient details', exact: true })
       .click()
     await expect(
-      inventory.getByRole('button', { name: 'Needs review (1)' }),
+      inventory.getByRole('tab', { name: 'Needs review 1' }),
     ).toBeVisible()
     await expect(inventory.locator('tbody tr')).toHaveCount(1)
     await page.reload()
     await expect(
-      inventory.getByRole('button', { name: 'Needs review (1)' }),
-    ).toHaveAttribute('aria-pressed', 'true')
+      inventory.getByRole('tab', { name: 'Needs review 1' }),
+    ).toHaveAttribute('aria-selected', 'true')
     await expect(inventory.locator('tbody tr')).toHaveCount(1)
 
     await inventory
@@ -185,7 +185,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: 'Close ingredient details', exact: true })
       .click()
     await expect(
-      inventory.getByRole('button', { name: 'Needs review (0)' }),
+      inventory.getByRole('tab', { name: 'Needs review 0' }),
     ).toBeVisible()
     await expect(
       inventory.getByRole('heading', {
@@ -208,10 +208,10 @@ for (const width of [390, 1440]) {
       }),
     ).toBeVisible()
     await inventory
-      .getByRole('button', { name: 'All items', exact: true })
+      .getByRole('tab', { name: 'All items', exact: true })
       .click()
     await expect(inventory.getByRole('article')).toHaveCount(3)
-    await inventory.getByRole('button', { name: /^Low stock/ }).click()
+    await inventory.getByRole('tab', { name: /^Low stock/ }).click()
     await expect(inventory.getByRole('article')).toHaveCount(3)
     expect(
       workspace.ingredients.map((i) => [i.id, i.quantity, i.cost]),

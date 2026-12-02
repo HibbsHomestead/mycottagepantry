@@ -201,11 +201,11 @@ for (const { name, width, height, touch } of screens) {
       if (baseline) {
         await page.goto(url('Events/Booth Layouts'))
       } else {
-        const tools = page.getByRole('navigation', { name: 'Events sections' })
-        await tools.getByRole('link', { name: 'Booth Layouts' }).click()
+        const tools = page.getByRole('tablist', { name: 'Events sections' })
+        await tools.getByRole('tab', { name: 'Booth Layouts' }).click()
         await expect(
-          tools.getByRole('link', { name: 'Booth Layouts' }),
-        ).toHaveAttribute('aria-current', 'page')
+          tools.getByRole('tab', { name: 'Booth Layouts' }),
+        ).toHaveAttribute('aria-selected', 'true')
         await expect(calendar).toHaveCount(0)
       }
       await expect(
