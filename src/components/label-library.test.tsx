@@ -152,6 +152,7 @@ it('provides one Labels list and opens a complete independent unsaved duplicate 
   ).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Duplicate Market loaf' }))
   expect(screen.getByLabelText('Label name')).toHaveValue('Market loaf — Copy')
+  fireEvent.click(screen.getByText('Recovery (0)'))
   fireEvent.click(
     screen.getByRole('button', { name: 'Export editable recovery file' }),
   )
@@ -168,7 +169,8 @@ it('provides one Labels list and opens a complete independent unsaved duplicate 
       ['labelSave', 'labelDraft', 'labelPrint'].includes(r.action),
     ),
   ).toHaveLength(0)
-  fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0])
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(api.workspace().label_templates).toEqual([api.document])
 })
 it('shows unchanged manual text as a warning and saves an independent label in one step', async () => {
@@ -179,13 +181,14 @@ it('shows unchanged manual text as a warning and saves an independent label in o
     screen.getByRole('button', { name: 'Duplicate Market loaf' }),
   )
   const other = api.workspace().products[1]
+  await user.click(screen.getByRole('button', { name: 'Change label source' }))
   await user.selectOptions(screen.getAllByLabelText('Product')[0], other.id)
   expect(
     screen.getByRole('heading', { name: 'Review manually entered text' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Back: Made for Market loaf')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  await screen.findByText(/^Saved ·/)
+  await screen.findByText(/^Saved [0-9]/)
   const saved = api
     .workspace()
     .label_templates.find((d) => d.id !== api.document.id)!
@@ -196,7 +199,7 @@ it('shows unchanged manual text as a warning and saves an independent label in o
   expect(
     api.workspace().label_templates.find((d) => d.id === api.document.id),
   ).toEqual(api.document)
-  await user.click(screen.getByRole('button', { name: 'Labels' }))
+  await user.click(screen.getByRole('button', { name: 'Back to labels' }))
   await user.click(
     screen.getByRole('button', { name: 'Delete Market loaf — Copy' }),
   )
@@ -253,8 +256,8 @@ it('keeps counted bulk deletion and cancellation for independent labels', async 
     screen.getByRole('button', { name: 'Duplicate Market loaf' }),
   )
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  await screen.findByText(/^Saved ·/)
-  await user.click(screen.getByRole('button', { name: 'Labels' }))
+  await screen.findByText(/^Saved [0-9]/)
+  await user.click(screen.getByRole('button', { name: 'Back to labels' }))
   const before = structuredClone(api.workspace().label_templates)
   await user.click(
     screen.getByRole('checkbox', { name: 'Select All filtered labels' }),

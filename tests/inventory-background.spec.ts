@@ -35,7 +35,7 @@ test("approved artwork renders on ordinary Inventory loads and leaves with navig
     });
     await page
       .locator(".inventory-tabs")
-      .getByRole("button", { name: /^Needs review/ })
+      .getByRole("tab", { name: /^Needs review/ })
       .click();
     await page
       .getByRole("textbox", { name: "Search pantry" })
@@ -67,7 +67,7 @@ test("approved artwork renders on ordinary Inventory loads and leaves with navig
     await page.getByRole("button", { name: "Table", exact: true }).click();
     await page
       .locator(".inventory-tabs")
-      .getByRole("button", { name: /^Needs review/ })
+      .getByRole("tab", { name: /^Needs review/ })
       .click();
     await page
       .getByRole("textbox", { name: "Search pantry" })

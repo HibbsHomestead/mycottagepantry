@@ -140,7 +140,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
             fullPage: width !== 390,
           })
         }
-        await inventory.getByRole('button', { name: /^Low stock/ }).click()
+        await inventory.getByRole('tab', { name: /^Low stock/ }).click()
         await inventory
           .getByRole('textbox', { name: 'Search pantry' })
           .fill('Large eggs')
@@ -153,8 +153,8 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
           'Large eggs',
         )
         await expect(
-          inventory.getByRole('button', { name: /^Low stock/ }),
-        ).toHaveAttribute('aria-pressed', 'true')
+          inventory.getByRole('tab', { name: /^Low stock/ }),
+        ).toHaveAttribute('aria-selected', 'true')
         await expect(
           inventory.getByRole('textbox', { name: 'Search pantry' }),
         ).toHaveValue('Large eggs')

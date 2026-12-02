@@ -133,3 +133,29 @@ ul.product-ingredients-status {
 .label-review-component input {
   width: 8rem;
 }
+.product-label-copy {
+  padding: 14px 16px;
+  background: var(--surface-soft, var(--card));
+}
+.product-label-copy header { margin-bottom: 8px; }
+.product-label-copy-block + .product-label-copy-block {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.product-label-copy-status { position: relative; display: flex; align-items: center; gap: 10px; }
+.product-label-copy-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: 0;
+  top: 100%;
+  width: min(320px, 100%);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+}
+.product-label-copy-status:hover .product-label-copy-tooltip,
+.product-label-copy-status:focus-within .product-label-copy-tooltip { display: block; }

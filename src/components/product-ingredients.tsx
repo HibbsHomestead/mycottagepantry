@@ -11,7 +11,7 @@ import {
 } from '@/lib/supplier-label-source'
 import './product-ingredients.css'
 import { IngredientModeReview, LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
-import { combinedAllergens, containsStatement } from '@/lib/label-ingredient-review'
+import { combinedAllergens, containsStatement, type AllergenSelection } from '@/lib/label-ingredient-review'
 
 const recipeUrl = (id: string) =>
   `/oven?recipe=${encodeURIComponent(id)}#Recipes`
@@ -27,6 +27,66 @@ type Props = {
   onIngredientOptionsChange?: (key: string, value: unknown) => void
   onReviewAllergens?: ReviewMutation
   isDraft?: boolean
+}
+
+export function ProductLabelCopy({ workspace, product, onReview }: Pick<Props, 'workspace' | 'product'> & { onReview: () => void }) {
+  const section = productIngredients(workspace, product)
+  const title = useId()
+  if (section.data?.nonFood) return null
+  return <section className="product-ingredients product-label-copy" aria-labelledby={title}>
+    <header><div><h3 id={title}>Ingredients &amp; allergens</h3><p>Current product data · not an approved or printed label.</p></div></header>
+    <ProductLabelCopySection section={section} onReview={onReview} />
+  </section>
+}
+
+function ProductLabelCopySection({ section, onReview, nested }: { section: ProductIngredientSection; onReview: () => void; nested?: boolean }) {
+  const [notice, setNotice] = useState('')
+  const reasonsId = useId()
+  const { data, product, children, issues } = section
+  if (data?.nonFood) return nested ? <p>{section.name} · Non-food item</p> : null
+  const saved = product?.allergenSelection as AllergenSelection | undefined
+  const legacy = data?.allergenReview
+  const checked = saved?.checked || (legacy?.status === 'confirmed' ? data?.allergens || [] : [])
+  const omissions = data?.allergenSelection?.evidence.filter((entry) => entry.allergen && !checked.includes(entry.allergen) && (saved || legacy?.decisions[entry.allergen]?.status !== 'absent')) || []
+  const confirmed = Boolean(saved || legacy?.status === 'confirmed')
+  const statement = data?.values['recipe.ingredients']
+  const contains = containsStatement(checked)
+  const allergensNeedReview = !confirmed || omissions.length > 0
+  const manufacturerNeedsReview = data?.supplierLabelSource && !data.supplierLabelSource.reviewed
+  const statusLabel = !children && allergensNeedReview && !issues.length && !manufacturerNeedsReview ? 'Allergens not confirmed' : 'Needs review'
+  const reasons = [...new Set([
+    ...issues,
+    ...(manufacturerNeedsReview ? ['Manufacturer declaration has not been reviewed.'] : []),
+    ...(data?.warnings.filter((warning) => warning.includes('verify allergens')) || []),
+    ...(!children && !statement ? ['An ingredient statement is not available.'] : []),
+    ...(!children && !confirmed ? ['No allergen selection has been confirmed.'] : []),
+    ...omissions.map((entry) => `${entry.allergen} suggested by ${entry.path.join(' → ')}.`),
+  ])]
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setNotice('Copied.')
+    } catch {
+      setNotice('Clipboard unavailable. Select the text to copy it.')
+    }
+  }
+  return <div className="product-label-copy-block">
+    {nested && <h4>{section.name}{section.quantity ? ` ${section.quantity}` : ''}</h4>}
+    {reasons.length > 0 && <div className="product-label-copy-status">
+      <span className="status amber" tabIndex={0} aria-describedby={reasonsId}>{statusLabel}</span>
+      <span className="product-label-copy-tooltip" id={reasonsId} role="tooltip">{reasons.join(' ')}</span>
+      <button className="text-button" type="button" onClick={onReview}>Review</button>
+    </div>}
+    {!children && <>
+      <p>{statement ? <>{!/^ingredients\s*:/i.test(statement) && <strong>Ingredients: </strong>}{statement}</> : 'Ingredient statement unavailable.'}</p>
+      {statement && <button className="text-button" type="button" onClick={() => void copy(statement)}>Copy ingredients</button>}
+      {contains ? <><p><strong>{contains}</strong></p><button className="text-button" type="button" onClick={() => void copy(contains)}>Copy allergens</button></>
+        : statusLabel !== 'Allergens not confirmed' && <p><strong>{allergensNeedReview ? 'Allergens not confirmed' : 'No major allergens confirmed present'}</strong></p>}
+      {notice && <small role="status">{notice}</small>}
+    </>}
+    {reasons.length === 0 && !nested && <button className="text-button" type="button" onClick={onReview}>Review</button>}
+    {children?.map((child, index) => <ProductLabelCopySection key={`${child.product?.id || child.name}-${index}`} section={child} onReview={onReview} nested />)}
+  </div>
 }
 
 function issueCount(section: ProductIngredientSection): number {

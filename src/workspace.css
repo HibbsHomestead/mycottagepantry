@@ -713,16 +713,23 @@ tbody tr:hover {
   overflow-x: auto;
 }
 .inventory-tabs button {
+  flex: 0 0 auto;
   padding: 13px 14px;
   font-size: max(var(--interface-text-min, 0px), 14px);
   white-space: nowrap;
   border-bottom: 3px solid transparent;
   color: var(--muted);
 }
-.inventory-tabs button.active {
+.inventory-tabs button[aria-selected='true'],
+.inventory-tabs a[aria-current='page'] {
   color: var(--primary);
   border-color: var(--primary);
   font-weight: 700;
+}
+.inventory-tabs :is(button, a):hover { color: var(--primary); }
+.inventory-tabs :is(button, a):focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+@media (pointer: coarse) {
+  .inventory-tabs :is(button, a) { min-height: 44px; }
 }
 .inventory-tabs button span {
   background: var(--warning-bg);

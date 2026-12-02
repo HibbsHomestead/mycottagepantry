@@ -17,14 +17,16 @@ it('adds a linked product graphic through the label editor', async () => {
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Design' }))
   await user.click(
     screen.getByRole('button', { name: 'Choose a starting design (optional)' }),
   )
   await user.click(screen.getByRole('button', { name: 'Homestead bold' }))
-  await user.click(screen.getByRole('button', { name: 'Assets' }))
+  await user.click(screen.getByRole('button', { name: 'Fields' }))
   await user.click(
     screen.getByRole('button', { name: 'Product label graphic' }),
   )
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   expect(screen.getByRole('combobox', { name: 'Image source' })).toHaveValue(
     'product.graphic',
   )
@@ -43,15 +45,18 @@ it('offers product label graphics in the dynamic field dropdown as an image', as
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Design' }))
   await user.click(
     screen.getByRole('button', { name: 'Choose a starting design (optional)' }),
   )
   await user.click(screen.getByRole('button', { name: 'Homestead bold' }))
+  await user.click(screen.getByRole('button', { name: 'Fields' }))
   const field = screen.getByRole('combobox', { name: 'Dynamic field' })
   expect(
     screen.getByRole('option', { name: 'Product label graphic' }),
   ).toHaveValue('product.graphic')
   await user.selectOptions(field, 'product.graphic')
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   expect(screen.getByRole('combobox', { name: 'Image source' })).toHaveValue(
     'product.graphic',
   )
@@ -148,10 +153,12 @@ it('commits one color session as one undo step and keeps label colors independen
     />,
   )
   await user.click(screen.getByRole('button', { name: 'Create label' }))
+  await user.click(screen.getByRole('button', { name: 'Design' }))
   await user.click(
     screen.getByRole('button', { name: 'Choose a starting design (optional)' }),
   )
   await user.click(screen.getByRole('button', { name: 'Homestead bold' }))
+  await user.click(screen.getByRole('button', { name: 'Setup' }))
   const { fireEvent } = await import('@testing-library/react')
   const trigger = document.querySelector('.color-trigger') as HTMLElement
   const original = trigger.getAttribute('title')

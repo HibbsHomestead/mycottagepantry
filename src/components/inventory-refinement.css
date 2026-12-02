@@ -18,15 +18,12 @@ body:has(.cover-background)
 body:has(.cover-background) .inventory-layout-page .pantry-summary strong {
   font-variant-numeric: tabular-nums;
 }
-body:has(.cover-background) .inventory-layout-page .pantry-v2 > .toolbar {
+body:has(.cover-background) .inventory-layout-page .pantry-v2 .catalog-toolbar {
   padding: var(--space-2);
   border: 1px solid var(--inventory-border);
   border-radius: 12px;
   background: var(--card);
   gap: var(--space-2);
-}
-body:has(.cover-background) .inventory-layout-page .inventory-tabs {
-  column-gap: 8px;
 }
 body:has(.cover-background) .inventory-layout-page .pantry-table {
   padding: 0;
@@ -107,18 +104,6 @@ body:has(.cover-background) .inventory-layout-page .pantry-table .table-wrap {
     > svg {
     width: 16px;
     height: 16px;
-  }
-  body:has(.cover-background)
-    .inventory-layout-page
-    .inventory-filter-actions
-    > .inventory-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    width: 100%;
-  }
-  body:has(.cover-background) .inventory-layout-page .inventory-tabs > button {
-    flex-shrink: 0;
-    white-space: nowrap;
   }
   /* The selected table view keeps its columns and scrolls inside its container. */
   body:has(.cover-background) .inventory-layout-page .pantry-table .table-wrap {

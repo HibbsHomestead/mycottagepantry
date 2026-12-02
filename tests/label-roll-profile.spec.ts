@@ -86,16 +86,19 @@ test("saved roll media is used by artwork preview, Print, and PDF", async ({
     name: `Preview/Print ${label.name}`,
   });
   await open.click();
+  await page.getByRole("button", { name: "Print settings", exact: true }).click();
   await page.getByLabel("Output layout").selectOption("roll");
   await page.getByLabel("Across printhead (in)").fill("4");
   await page.getByLabel("Feed length (in)").fill("3");
   await page.getByLabel("Output rotation").selectOption("90");
   await page.getByRole("button", { name: "Save new print profile" }).click();
+  await expect.poll(() => workspace.settings[0].currentPrinterProfiles?.length).toBe(1);
+  await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("status").filter({ hasText: "Media settings saved" }),
+    page.getByRole("status").filter({ hasText: "Print profile saved and selected." }),
   ).toBeVisible();
   const profile = workspace.settings[0].currentPrinterProfiles[0];
-  const printer = page.getByLabel("Printer / printing method");
+  const printer = page.getByRole("combobox", { name: "Print profile", exact: true });
   await expect(printer).toHaveValue(profile.id);
   const preview = page.getByRole("img", { name: /artwork on loaded media/i });
   await expect(preview).toHaveAttribute("viewBox", "0 0 288 216");
@@ -108,12 +111,14 @@ test("saved roll media is used by artwork preview, Print, and PDF", async ({
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Save label", exact: true }).click();
   await expect(
-    page.getByRole("status").filter({ hasText: /Saved ·/ }),
+    page.getByRole("status").filter({ hasText: /Saved [0-9]/ }),
   ).toBeVisible();
   await page.reload();
   await open.click();
   await expect(printer).toHaveValue(profile.id);
+  await page.getByRole("button", { name: "Print settings", exact: true }).click();
   await expect(page.getByLabel("Output rotation")).toHaveValue("90");
+  await page.keyboard.press("Escape");
   await preview.screenshot({
     path: testInfo.outputPath("studio-output-preview.png"),
   });
@@ -122,7 +127,7 @@ test("saved roll media is used by artwork preview, Print, and PDF", async ({
     name: /I reviewed these warnings/,
   });
   if (await reviewed.count()) await reviewed.check();
-  await page.getByRole("button", { name: "Print labels" }).click();
+  await page.getByRole("button", { name: "Print", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => Reflect.get(window, "capturedPrint")))
     .toContain("@page{size:288pt 216pt;margin:0}");
@@ -140,6 +145,7 @@ test("saved roll media is used by artwork preview, Print, and PDF", async ({
   await open.click();
   await expect(printer).toHaveValue(profile.id);
   await expect(preview).toHaveCount(0);
+  await page.getByRole("button", { name: "Print", exact: true }).click();
   await expect(
     page
       .getByRole("alert")

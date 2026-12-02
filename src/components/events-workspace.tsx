@@ -1,4 +1,6 @@
 import { SubmissionForm } from './submission-form'
+import { CatalogSearch } from './catalog-controls'
+import { WorkspaceTabs } from './workspace-tabs'
 import { FormErrorNotice } from './form-error-notice'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { type Item, type Workspace, csv } from '../lib/domain'
@@ -499,30 +501,24 @@ export function EventsWorkspace({
           {timezone} · {currency}
         </span>
       </div>
-      <div className="event-filters">
-        <Label name="Search events">
-          <input
+      <div className="event-filters catalog-toolbar">
+        <CatalogSearch label="Search events"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Name, location or description"
-          />
-        </Label>
-        <Label name="Event type">
-          <select value={type} onChange={(e) => setType(e.target.value)}>
+        />
+          <select aria-label="Event type" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">All types</option>
             {eventTypes.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
-        </Label>
-        <Label name="Status">
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             {eventStatuses.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
-        </Label>
       </div>
       {!visible.length && (
         <div className="empty-state">
@@ -791,9 +787,8 @@ export function EventsWorkspace({
           ) : (
             event &&
             report && (
-              <>
-                <nav className="event-tabs" aria-label="Event sections">
-                  {[
+              <WorkspaceTabs label="Event sections" value={tab}
+                  tabs={[
                     'Overview',
                     'Floor plans',
                     'Batch runs',
@@ -801,25 +796,16 @@ export function EventsWorkspace({
                       ? ['Orders & pickups', 'Sales & financials', 'Expenses']
                       : []),
                     'Notes',
-                  ].map((t) => (
-                    <button
-                      key={t}
-                      className={tab === t ? 'btn' : button}
-                      aria-current={tab === t ? 'page' : undefined}
-                      onClick={() => {
+                  ].map((value) => ({ value, label: value }))}
+                  onChange={(value) => {
                         if (hasPendingBoothSave()) {
                           void flushBoothSaves()
                           return
                         }
-                        setTab(t)
+                        setTab(value)
                         setRecordId('')
                         setError('')
-                      }}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </nav>
+                  }}>
                 {tab === 'Floor plans' ? (
                   <BoothPlanner state={state} eventId={event.id} />
                 ) : <div className="event-actions button-row">
@@ -1519,7 +1505,7 @@ export function EventsWorkspace({
                       </button>
                     </SubmissionForm>
                   )}
-              </>
+              </WorkspaceTabs>
             )
           )}
         </DialogContent>

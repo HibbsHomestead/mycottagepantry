@@ -154,6 +154,11 @@ async function open() {
   await user.click(screen.getByRole('button', { name: /^Edit / }))
   return user
 }
+async function exportDraft(user: ReturnType<typeof userEvent.setup>) {
+  const menu = document.querySelector<HTMLDetailsElement>('.studio-editor-toolbar > .studio-recovery-panel')!
+  if (!menu.open) await user.click(menu.querySelector('summary')!)
+  await user.click(screen.getByRole('button', { name: 'Export editable recovery file' }))
+}
 it('creates and explicitly saves a new label without a template prerequisite', async () => {
   const api = setup(false),
     user = userEvent.setup()
@@ -162,12 +167,13 @@ it('creates and explicitly saves a new label without a template prerequisite', a
   fireEvent.change(screen.getByLabelText('Label name'), {
     target: { value: 'Owner editable loaf' },
   })
+  await user.click(screen.getByRole('button', { name: 'Setup' }))
   await user.selectOptions(
     screen.getAllByLabelText('Product')[0],
     api.workspace().products[0].id,
   )
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  await screen.findByText(/^Saved ·/)
+  await screen.findByText(/^Saved [0-9]/)
   expect(api.workspace().label_templates).toHaveLength(1)
   expect(api.workspace().label_templates[0].recordKind).toBe('label')
   expect(api.workspace().label_templates[0].productId).toBe(
@@ -183,16 +189,14 @@ it('updates an existing rotated dynamic layout without changing element IDs, gro
     target: { value: 'Updated loaf' },
   })
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(screen.getByText(/^Saved ·/)).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText(/^Saved [0-9]/)).toBeInTheDocument())
   const saved = api.workspace().label_templates[0]
   expect(saved.id).toBe(initial.id)
   expect(saved.elements).toEqual(initial.elements)
   app.unmount()
   render(<api.App />)
   await open()
-  await user.click(
-    screen.getByRole('button', { name: 'Export editable recovery file' }),
-  )
+  await exportDraft(user)
   expect(labelContent(state.snapshots.at(-1)!.document)).toBe(
     labelContent(saved as LabelDocument),
   )
@@ -222,7 +226,7 @@ it('keeps edits made during a slow save unsaved and prevents repeated clicks fro
   expect(api.workspace().label_templates[0].name).toBe('First edits')
   expect(screen.getByLabelText('Label name')).toHaveValue('Newer edits')
   await user.click(save)
-  await waitFor(() => expect(screen.getByText(/^Saved ·/)).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText(/^Saved [0-9]/)).toBeInTheDocument())
   expect(api.workspace().label_templates[0].name).toBe('Newer edits')
 })
 it.each([
@@ -243,16 +247,14 @@ it.each([
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText('Save failed — changes remain unsaved')
     expect(screen.getByLabelText('Label name')).toHaveValue('Keep all my work')
-    await user.click(
-      screen.getByRole('button', { name: 'Export editable recovery file' }),
-    )
+    await exportDraft(user)
     expect(state.snapshots.at(-1)!.document.elements).toEqual(
       api.workspace().label_templates[0].elements,
     )
     api.fail('')
     await user.click(screen.getByRole('button', { name: 'Retry save' }))
     await waitFor(() =>
-      expect(screen.getByText(/^Saved ·/)).toBeInTheDocument(),
+      expect(screen.getByText(/^Saved [0-9]/)).toBeInTheDocument(),
     )
     const saves = api.requests.filter((r) => r.action === 'labelSave')
     expect(saves[0].data.operationId).toBe(saves[1].data.operationId)
@@ -292,13 +294,12 @@ it('offers a database checkpoint after interruption and recovers a copy without 
   )
   app.unmount()
   render(<api.App />)
+  await user.click(screen.getByText(/^Recovery \(/))
   await user.click(
     screen.getByRole('button', { name: 'Recover as editable copy' }),
   )
   expect(screen.getByText(/Recovered draft · unsaved copy/)).toBeInTheDocument()
-  await user.click(
-    screen.getByRole('button', { name: 'Export editable recovery file' }),
-  )
+  await exportDraft(user)
   const restored = state.snapshots.at(-1)!.document
   expect(restored.elements).toEqual(checkpoint.elements)
   expect(restored.id).not.toBe(checkpoint.id)
@@ -337,7 +338,7 @@ it('retries after a committed save loses its response without creating another r
   await screen.findByText('Save failed — changes remain unsaved')
   const revision = api.workspace().label_templates[0].revision
   await user.click(screen.getByRole('button', { name: 'Retry save' }))
-  await screen.findByText(/^Saved ·/)
+  await screen.findByText(/^Saved [0-9]/)
   expect(api.workspace().label_templates).toHaveLength(1)
   expect(api.workspace().label_templates[0].revision).toBe(revision)
 })
@@ -373,7 +374,7 @@ it('handles an aborted timeout without closing the editor and keeps its retry re
   expect(screen.getByRole('alert')).toHaveTextContent('result is uncertain')
   timeOut = false
   await user.click(screen.getByRole('button', { name: 'Retry save' }))
-  await screen.findByText(/^Saved ·/)
+  await screen.findByText(/^Saved [0-9]/)
 })
 it('makes checkpoint-storage failure visible, preserves the editable state, and warns before leaving', async () => {
   const api = setup()
@@ -393,9 +394,7 @@ it('makes checkpoint-storage failure visible, preserves the editable state, and 
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
   expect(event.defaultPrevented).toBe(true)
-  await user.click(
-    screen.getByRole('button', { name: 'Export editable recovery file' }),
-  )
+  await exportDraft(user)
   expect(state.snapshots.at(-1)!.document.name).toBe('Preserve offline work')
   expect(screen.getByLabelText('Label name')).toHaveValue(
     'Preserve offline work',
@@ -413,9 +412,7 @@ it('moves grouped dynamic name elements together without flattening bindings or 
   fireEvent.pointerDown(main, { clientX: 30, clientY: 30 })
   fireEvent.pointerMove(paper, { clientX: 46, clientY: 46 })
   fireEvent.pointerUp(paper)
-  await user.click(
-    screen.getByRole('button', { name: 'Export editable recovery file' }),
-  )
+  await exportDraft(user)
   const moved = state.snapshots.at(-1)!.document.elements
   for (const index of [1, 2]) {
     expect(moved[index]).toEqual({
@@ -438,7 +435,9 @@ it('applies a different font to a selected static word and preserves the text ru
       disconnect() {}
     },
   )
+  await user.click(screen.getByRole('button', { name: 'Elements' }))
   await user.click(screen.getByRole('button', { name: 'Static text' }))
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   const textarea = screen.getByLabelText('Text') as HTMLTextAreaElement
   fireEvent.change(textarea, { target: { value: 'Homestyle White Bread' } })
   await user.click(textarea)
@@ -449,15 +448,13 @@ it('applies a different font to a selected static word and preserves the text ru
   )
   await user.click(picker.getByRole('button', { name: 'Font: DM Sans' }))
   await user.type(screen.getByRole('textbox', { name: 'Search fonts' }), 'Lora')
-  await user.click(screen.getByRole('button', { name: 'Preview Lora' }))
-  await user.click(screen.getByRole('button', { name: 'Apply Lora' }))
+  await user.click(screen.getByRole('button', { name: 'Use Lora' }))
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  await screen.findByText(/^Saved ·/)
-  await user.click(screen.getByRole('button', { name: 'Labels' }))
+  await screen.findByText(/^Saved [0-9]/)
+  await user.click(screen.getByRole('button', { name: 'Back to labels' }))
+
   await user.click(screen.getByRole('button', { name: /^Edit / }))
-  await user.click(
-    screen.getByRole('button', { name: 'Export editable recovery file' }),
-  )
+  await exportDraft(user)
   const text = state.snapshots.at(-1)!.document.elements.at(-1)!
   expect(
     text.textRuns!.map((r: { text: string; font: string }) => [r.text, r.font]),
@@ -474,6 +471,7 @@ it('round-trips compact formatting, precise geometry and layer order through sav
   const initial = structuredClone(api.workspace().label_templates[0])
   await user.click(screen.getByRole('button', { name: 'Layers' }))
   await user.click(screen.getByRole('button', { name: 'recipe.ingredients' }))
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   const overlay = () =>
     document.querySelector(
       `[data-selection-overlay="${initial.elements[0].id}"]`,
@@ -524,7 +522,7 @@ it('round-trips compact formatting, precise geometry and layer order through sav
   expect(screen.getByRole('button', { name: 'To front' })).toBeDisabled()
   expect(overlay()).not.toBeNull()
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  await screen.findByText(/^Saved ·/)
+  await screen.findByText(/^Saved [0-9]/)
   const saved = api.workspace().label_templates[0]
   expect(saved.width).toBe(initial.width)
   expect(saved.height).toBe(initial.height)
@@ -553,6 +551,7 @@ it('round-trips compact formatting, precise geometry and layer order through sav
   await open()
   await user.click(screen.getByRole('button', { name: 'Layers' }))
   await user.click(screen.getByRole('button', { name: 'recipe.ingredients' }))
+  await user.click(screen.getByRole('button', { name: 'More element properties' }))
   for (const name of [
     'Bold',
     'Italic',
@@ -568,9 +567,7 @@ it('round-trips compact formatting, precise geometry and layer order through sav
   expect(screen.getByLabelText('Letter spacing (pt)')).toHaveValue(-0.125)
   expect(screen.getByLabelText('Opacity')).toHaveValue(37.125)
   expect(screen.getByLabelText('Rotation (°)')).toHaveValue(180)
-  await user.click(
-    screen.getByRole('button', { name: 'Export editable recovery file' }),
-  )
+  await exportDraft(user)
   expect(labelContent(state.snapshots.at(-1)!.document)).toBe(
     labelContent(saved as LabelDocument),
   )

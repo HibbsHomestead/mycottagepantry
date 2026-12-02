@@ -22,6 +22,7 @@ import { RollArtworkPreview } from './label-print-media'
 import { LabelAssortmentWorkflow } from './label-assortment-workflow'
 import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from './ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu'
 import {
   LabelPrintOptions,
   PrintProfileField,
@@ -41,6 +42,7 @@ import { LabelColorPicker } from './label-color-picker'
 import {
   LabelTextToolbar,
   LabelGeometryToolbar,
+  LabelOpacityControl,
 } from './label-property-toolbar'
 import { recentColorList, type LabelColor } from '@/lib/label-colors'
 import { downloadLabel, loadLabelFontMetrics } from '@/lib/label-client-export'
@@ -53,7 +55,7 @@ import {
   labelFonts as fontCatalog,
   workspaceFonts,
 } from '@/lib/label-font-catalog'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   ArrowRight,
@@ -81,6 +83,15 @@ import {
   Search,
   Grid2X2,
   SlidersHorizontal,
+  LayoutTemplate,
+  Database,
+  PanelRight,
+  Maximize,
+  Minimize,
+  X,
+  Image,
+  ArrowLeftRight,
+  History,
 } from 'lucide-react'
 import {
   labelFilters,
@@ -122,6 +133,8 @@ import {
 import { defaultSheet, type SheetLayout } from '@/lib/label-print-layout'
 import type { Workspace, Item } from '@/lib/domain'
 import './label-studio.css'
+import './label-editor-layout.css'
+import { useLabelViewport } from './use-label-viewport'
 import { FontPicker, fontCss, type FontPreferences } from './label-font-picker'
 import { fontPairings, applyFontPairing } from '@/lib/label-font-pairings'
 import {
@@ -190,6 +203,7 @@ export function LabelStudio({
   onSectionChange,
   onDirtyChange,
   onOpenSource,
+  onReviewProductIngredients,
   onReviewAllergens,
 }: {
   workspace: Workspace
@@ -205,6 +219,7 @@ export function LabelStudio({
   initialAssortmentRunId?: string
   onSectionChange?: (section: string) => void
   onOpenSource?: (kind: string, item?: Item) => void
+  onReviewProductIngredients?: (productId: string) => void
   onReviewAllergens?: ReviewMutation
   onDirtyChange?: (dirty: boolean) => void
 }) {
@@ -215,21 +230,16 @@ export function LabelStudio({
   } | null>(null)
   const [aspectLocks, setAspectLocks] = useState<Record<string, boolean>>({})
   const [editorSide, setEditorSide] = useState<LabelSide>('front')
-  const [compactSideNavigation, setCompactSideNavigation] = useState(
-    () =>
-      (typeof window !== 'undefined' &&
-        window.matchMedia?.('(max-width: 1000px)').matches) ||
-      false,
-  )
-  useEffect(() => {
-    if (!window.matchMedia) return
-    const media = window.matchMedia('(max-width: 1000px)')
-    const update = () => setCompactSideNavigation(media.matches)
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-
+  const [expanded, setExpanded] = useState(true)
+  const [propertiesOpen, setPropertiesOpen] = useState(false)
+  const [dismissedRecovery, dismissRecovery] = useState('')
+  const [rulers, setRulers] = useState(false)
+  const [toolSearch, setToolSearch] = useState('')
+  const [savedTime, setSavedTime] = useState('')
+  const [elementMenu, setElementMenu] = useState<{ x: number; y: number } | null>(null)
+  const studioId = useId()
+  const railRef = useRef<HTMLElement>(null)
+  const propertiesTrigger = useRef<HTMLButtonElement>(null)
   const [partsDraft, setParts] = useState<'both' | LabelSide>('both')
   const [orderDraft, setOrder] = useState<'grouped' | 'paired'>('grouped')
   const [runIndex, setRunIndex] = useState(0)
@@ -240,7 +250,7 @@ export function LabelStudio({
     ),
     [doc, setDoc] = useState<LabelDocument | null>(null),
     [selected, setSelectedValue] = useState(''),
-    [left, setLeft] = useState('Elements'),
+    [left, setLeft] = useState(''),
     [filter, setFilter] = useState('All styles'),
     [query, setQuery] = useState(''),
     [sourceDraft, setSource] = useState<LabelSource>({
@@ -251,7 +261,6 @@ export function LabelStudio({
     [recentColors, setRecentColors] = useState<LabelColor[]>(
       w.settings[0]?.currentLabelColors || [],
     ),
-    [zoom, setZoom] = useState(1),
     [safe, setSafe] = useState(true),
     [grid, setGrid] = useState(false),
     [snap, setSnap] = useState(true),
@@ -308,6 +317,8 @@ export function LabelStudio({
   const editorDoc = doc
     ? labelSide(doc, editorSide === 'back' && doc.back ? 'back' : 'front')
     : blankLabel()
+  const editing = section === 'Editor' && !!doc
+  const activeSide = editorSide === 'back' && doc?.back ? 'back' : 'front'
   const [deleteTargets, setDeleteTargets] = useState<LabelDocument[] | null>(
     null,
   )
@@ -354,6 +365,13 @@ export function LabelStudio({
       angle: number
       moved: boolean
     } | null>(null)
+  const { stageRef, toolbarRef, zoom, fit, setZoom, fitStage } = useLabelViewport(editing, editorDoc.width, editorDoc.height, selected, () => {
+    backgroundPress.current = null
+    if (!drag.current) return
+    setDoc(drag.current.master || drag.current.original)
+    drag.current = null
+    setRotating(false)
+  })
   current.current = doc
   const draftSession = useRef(crypto.randomUUID())
   const draftSequence = useRef(0)
@@ -399,6 +417,7 @@ export function LabelStudio({
     setTextSelection([0, 0])
     setSelectedValue(id)
     setAdditionalText([])
+    setElementMenu(null)
   }
   const selectedTextElements = element?.type === 'text'
     ? editorDoc.elements.filter((entry) => entry.type === 'text' && !entry.locked && (
@@ -645,6 +664,15 @@ export function LabelStudio({
       locked: false,
     })
   }
+  function deleteElement() {
+    if (!element || element.locked) return
+    change({ elements: editorDoc.elements.filter((entry) => entry.id !== element.id) })
+    setSelected('')
+  }
+  function toggleElementLock() {
+    if (!element) return
+    change({ elements: editorDoc.elements.map((entry) => entry.id === element.id ? { ...entry, locked: !entry.locked } : entry) })
+  }
   function choose(t: LabelDocument, saved = false, replaceConfirmed = false) {
     if (saving.current) {
       setError('Wait for the current save to finish.')
@@ -660,6 +688,12 @@ export function LabelStudio({
     )
       return
     setEditorSide('front')
+    setLeft('')
+    setPropertiesOpen(false)
+    setExpanded(true)
+    fitStage()
+    dismissRecovery('')
+    setDraftStatus('')
     setRunIndex(0)
     const nextSource = labelSource(w, t, initialProductId)
     const next = saved
@@ -686,9 +720,10 @@ export function LabelStudio({
     setTextSelection([0, 0])
     setDisplayUnit(next.displayUnit || 'in')
     setSection('Editor')
+    setSavedTime(saved ? t.savedAt || t.updatedAt || '' : '')
     setStatus(
       saved
-        ? `Saved${t.savedAt || t.updatedAt ? ' · ' + new Date(t.savedAt || t.updatedAt!).toLocaleString() : ' · existing oven record'}`
+        ? `Saved${t.savedAt || t.updatedAt ? ' ' + new Date(t.savedAt || t.updatedAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}`
         : canEdit
           ? 'Unsaved changes'
           : 'Preview only',
@@ -699,8 +734,9 @@ export function LabelStudio({
     return true
   }
   function navigateStudio(next: string) {
+    if (saving.current && next !== 'Editor') return
     if (
-      section === 'Editor' &&
+      section !== next &&
       next !== 'Editor' &&
       next !== 'Print & Export' &&
       dirty &&
@@ -779,7 +815,9 @@ export function LabelStudio({
     // Open once per explicit request; later library refreshes keep the editor.
   }, [initialLabelId, libraryRecords.length])
   function cancelEditor() {
-    if (saveBusy) return
+    if (saveBusy || saving.current) return
+    if (dirty && !window.confirm('Discard unsaved label changes and return to Labels?')) return
+    onDirtyChange?.(false)
     current.current = null
     setDoc(null)
     lastSaved.current = ''
@@ -791,6 +829,41 @@ export function LabelStudio({
     setStatus('')
     setSection('Labels')
     onSectionChange?.('Labels')
+  }
+  function openSetup() {
+    setLeft('Setup')
+    if (window.matchMedia?.('(max-width: 1100px)').matches) setPropertiesOpen(false)
+  }
+  function toggleProperties() {
+    if (propertiesOpen) setPropertiesOpen(false)
+    else openProperties()
+  }
+  function openProperties() {
+    if (window.matchMedia?.('(max-width: 1100px)').matches) setLeft('')
+    setPropertiesOpen(true)
+  }
+  function closeTools() {
+    railRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
+    setLeft('')
+  }
+  function closeProperties() {
+    const target = element ? toolbarRef.current?.querySelector<HTMLButtonElement>('[aria-controls]') : propertiesTrigger.current
+    target?.focus()
+    setPropertiesOpen(false)
+  }
+  function addBack(copy: boolean) {
+    if (!doc || doc.back) return
+    const front = labelLayout(doc)
+    change({ format: 'front-back', renderVersion: 2, back: { ...front, elements: copy ? front.elements.map((entry) => ({ ...entry, id: crypto.randomUUID() })) : [] } })
+    setEditorSide('back')
+    setSelected('')
+  }
+  function swapSides() {
+    if (!doc?.back) return
+    const front = labelLayout(doc)
+    commit({ ...doc, ...doc.back, back: front })
+    setEditorSide(activeSide === 'front' ? 'back' : 'front')
+    setSelected('')
   }
   function changeSource(next: LabelSource) {
     setSource(next)
@@ -914,12 +987,13 @@ export function LabelStudio({
           saved = confirmLabelSave(workspace, latest, attempt.operationId)
         revision.current = saved.revision
         lastSaved.current = content
+        setSavedTime(saved.savedAt)
         const unchanged =
           !!current.current && labelContent(current.current) === content
         if (unchanged) {
           current.current = { ...current.current!, revision: saved.revision }
           setDoc(current.current)
-          setStatus('Saved · ' + new Date(saved.savedAt).toLocaleString())
+          setStatus('Saved ' + new Date(saved.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
           setDraftStatus(
             'Recovery checkpoint retained in history; this layout is saved to your oven.',
           )
@@ -963,16 +1037,18 @@ export function LabelStudio({
       return
     draftInFlight.current = true
     const content = labelContent(latest)
+    const sessionId = draftSession.current
     try {
       await request('labelDraft', {
         id: crypto.randomUUID(),
-        sessionId: draftSession.current,
+        sessionId,
         sequence: draftSequence.current,
         document: latest,
         baseRevision: revision.current,
         source,
         displayUnit,
       })
+      if (sessionId !== draftSession.current || !current.current) return
       checkpoint.current = content
       setDraftStatus(
         'Recovery checkpoint preserved · ' +
@@ -980,6 +1056,7 @@ export function LabelStudio({
           '. Changes still need a confirmed label save.',
       )
     } catch (e) {
+      if (sessionId !== draftSession.current || !current.current) return
       setDraftStatus(
         'Recovery checkpoint failed: ' +
           (e as Error).message +
@@ -1079,6 +1156,7 @@ export function LabelStudio({
   useEffect(() => {
     if (!doc || colorEditing || section !== 'Editor') return
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || elementMenu) return
       if (
         (e.target as HTMLElement).closest(
           'input,textarea,select,[contenteditable]',
@@ -1154,7 +1232,7 @@ export function LabelStudio({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [doc, selected, section, colorEditing])
+  }, [doc, selected, section, colorEditing, elementMenu])
   const sourceRows =
     source.kind === 'product'
       ? w.products
@@ -1565,6 +1643,9 @@ export function LabelStudio({
           </select>
         </Control>
       )}
+      {!advanced && mergeProductId && !data.nonFood && onReviewProductIngredients && (
+        <button className="text-button" type="button" onClick={() => onReviewProductIngredients(mergeProductId)}>Review product ingredients &amp; allergens</button>
+      )}
       {(advanced || section !== 'Print & Export') && doc?.workflowVersion === 1 && mergeProductId && data.ingredientMerge && (
         <div>
           <Control label="Merge compound ingredients for this design">
@@ -1659,7 +1740,7 @@ export function LabelStudio({
         document={doc}
         data={data}
         assets={assets}
-        active={editorSide}
+        active={activeSide}
         onSelect={(side) => {
           setEditorSide(side)
           setSelected('')
@@ -1669,7 +1750,8 @@ export function LabelStudio({
     ) : null
   const recoveryTools = (
     <details className="studio-recovery-panel">
-      <summary>Recovery ({w.label_recovery_drafts?.length || 0})</summary>
+      <summary aria-label={`Recovery (${w.label_recovery_drafts?.length || 0})`}>{editing && <History size={16} />} <span>Recovery ({w.label_recovery_drafts?.length || 0})</span></summary>
+      <div className={editing ? 'studio-recovery-content' : undefined}>
       <p>
         Recovering creates a separate editable copy and does not overwrite the
         saved label.
@@ -1713,6 +1795,31 @@ export function LabelStudio({
           }}
         />
       </div>
+      {editing && doc && <>
+        <button type="button" className="btn secondary" onClick={exportRecovery}>Export editable recovery file</button>
+                      <details>
+                        <summary>Saved versions</summary>
+                        {(w.label_versions || [])
+                          .filter((v) => v.templateId === doc.id)
+                          .slice()
+                          .reverse()
+                          .map((v) => (
+                            <button
+                              className="text-button"
+                              key={v.id}
+                              onClick={() =>
+                                commit({
+                                  ...v.document,
+                                  revision: revision.current,
+                                })
+                              }
+                            >
+                              Restore v{v.revision} ·{' '}
+                              {new Date(v.savedAt).toLocaleString()}
+                            </button>
+                          ))}
+                      </details>
+      </>}
       {(w.label_recovery_drafts || []).map((draft) => (
         <div className="studio-recovery-checkpoint" key={draft.id}>
           <strong>{draft.name}</strong>
@@ -1730,11 +1837,33 @@ export function LabelStudio({
           </button>
         </div>
       ))}
+      </div>
     </details>
   )
+  const recoveryMessage = status.startsWith('Recovered') ? status : draftStatus.startsWith('Recovery checkpoint preserved') || draftStatus.startsWith('Recovery checkpoint failed') ? draftStatus : ''
+  const fontNotices = (<>
+      {(section === 'Editor' || section === 'Print & Export') && fontFailures
+        .filter((failure, index) => fontFailures.findIndex((entry) =>
+          entry.side === failure.side && entry.id === failure.id && entry.name === failure.name && entry.reason === failure.reason,
+        ) === index)
+        .map((failure) => (
+          <FormErrorNotice key={`${failure.side}-${failure.id}-${failure.name}-${failure.bold}`} reveal={false} message={
+            <span>{labelFontFailure(failure.name, `${failure.side === 'back' ? 'Back' : 'Front'}: ${failure.element}`, failure.reason)}</span>
+          }>
+            <div className="button-row">
+              {doc?.workflowVersion === 1 && canEdit && !labelSide(doc, failure.side).elements.find((entry) => entry.id === failure.id)?.locked && (
+                <button type="button" className="text-button" onClick={() => useBundledFallback(failure)}>Use DM Sans</button>
+              )}
+              {!pdfFontCheck?.failures.includes(failure) && (
+                <button type="button" className="text-button" onClick={() => retryFonts((count) => count + 1)}>Retry font</button>
+              )}
+            </div>
+          </FormErrorNotice>
+        ))}
+  </>)
   return (
     <div
-      className={`label-studio${section === 'Labels' ? ' studio-label-library' : ''}`}
+      className={`label-studio${editing ? ' studio-editing' : ''}${editing && expanded ? ' studio-expanded' : ''}${section === 'Labels' ? ' studio-label-library' : ''}`}
     >
       <style>{fontCss()}</style>
       <style>
@@ -1765,24 +1894,7 @@ export function LabelStudio({
           fontRetry,
         )}
       </style>
-      {(section === 'Editor' || section === 'Print & Export') && fontFailures
-        .filter((failure, index) => fontFailures.findIndex((entry) =>
-          entry.side === failure.side && entry.id === failure.id && entry.name === failure.name && entry.reason === failure.reason,
-        ) === index)
-        .map((failure) => (
-          <FormErrorNotice key={`${failure.side}-${failure.id}-${failure.name}-${failure.bold}`} reveal={false} message={
-            <span>{labelFontFailure(failure.name, `${failure.side === 'back' ? 'Back' : 'Front'}: ${failure.element}`, failure.reason)}</span>
-          }>
-            <div className="button-row">
-              {doc?.workflowVersion === 1 && canEdit && !labelSide(doc, failure.side).elements.find((entry) => entry.id === failure.id)?.locked && (
-                <button type="button" className="text-button" onClick={() => useBundledFallback(failure)}>Use DM Sans</button>
-              )}
-              {!pdfFontCheck?.failures.includes(failure) && (
-                <button type="button" className="text-button" onClick={() => retryFonts((count) => count + 1)}>Retry font</button>
-              )}
-            </div>
-          </FormErrorNotice>
-        ))}
+      {!editing && fontNotices}
       {section === 'Labels' && (
         <div className="studio-gallery-heading">
           <h1>Labels</h1>
@@ -1796,7 +1908,7 @@ export function LabelStudio({
         </div>
       )}
       <div className="section-workspace">
-        <SectionNavigation name="Labels" active={section}>
+        {!editing && <SectionNavigation name="Labels" active={section}>
           {sections.map((s) => (
             <button
               key={s}
@@ -1816,10 +1928,9 @@ export function LabelStudio({
               Editor <ArrowRight size={15} />
             </button>
           )}
-          {!compactSideNavigation && sideNavigation}
-        </SectionNavigation>
+        </SectionNavigation>}
         <div className="section-workspace-content">
-          {libraryStatus && (
+          {!editing && libraryStatus && (
             <p className="studio-notice" role="status">
               {libraryStatus}
             </p>
@@ -1840,15 +1951,15 @@ export function LabelStudio({
               onClose={() => setDeleteTargets(null)}
             />
           )}
-          {section !== 'Labels' && section !== 'Print & Export' && recoveryTools}
-          {doc && section !== 'Print & Export' && (
+          {!editing && section !== 'Labels' && section !== 'Print & Export' && recoveryTools}
+          {!editing && doc && section !== 'Print & Export' && (
             <div className="studio-recovery-bar">
               <button className="btn secondary" onClick={exportRecovery}>
                 Export editable recovery file
               </button>
             </div>
           )}
-          {draftStatus && section !== 'Print & Export' && (
+          {!editing && draftStatus && section !== 'Print & Export' && (
             <p
               role={
                 draftStatus.startsWith('Recovery checkpoint failed')
@@ -1863,7 +1974,7 @@ export function LabelStudio({
           {section !== 'Editor' && section !== 'Print & Export' && (
             <FormErrorNotice message={error} />
           )}
-          {!canEdit && (
+          {!editing && !canEdit && (
             <p className="studio-notice">
               Preview available. Connect as an Owner or Manager to save, upload,
               and export.
@@ -2079,179 +2190,600 @@ export function LabelStudio({
           )}
           {section === 'Editor' && doc && (
             <>
-              <div className="studio-editor-toolbar">
+              <div
+                className="studio-editor-toolbar"
+                role="group"
+                aria-label="Label editor actions"
+              >
                 <button
+                  type="button"
                   className="icon-button"
                   aria-label="Back to labels"
+                  title="Back to labels"
                   onClick={() => navigateStudio('Labels')}
                 >
-                  <ArrowLeft size={20} />
+                  <ArrowLeft size={19} />
                 </button>
-                <Control label="Label name">
+                <label className="studio-editor-name">
+                  <span className="sr-only">Label name</span>
                   <input
                     value={doc.name}
-                    onChange={(e) => change({ name: e.target.value })}
+                    readOnly={doc.workflowVersion !== 1}
+                    onChange={(event) => change({ name: event.target.value })}
                   />
-                </Control>
+                </label>
                 <span className="studio-save-state" role="status">
                   {saveBusy
                     ? 'Saving…'
                     : saveFailed
-                      ? status
-                      : dirty && !status.startsWith('Recovered')
+                      ? 'Save failed — changes remain unsaved'
+                      : dirty
                         ? 'Unsaved changes'
-                        : status}
+                        : savedTime
+                          ? 'Saved ' +
+                            new Date(savedTime).toLocaleTimeString([], {
+                              hour: 'numeric',
+                              minute: '2-digit',
+                            })
+                          : 'Saved'}
                 </span>
                 <button
-                  className="icon-button"
+                  type="button"
+                  className="studio-source-chip"
+                  onClick={openSetup}
+                  aria-label="Change label source"
+                >
+                  <span>
+                    {w.products.find(
+                      (product) => product.id === sourceProductId(source),
+                    )?.name ||
+                      sourceRows.find((row) => row.id === source.id)?.name ||
+                      'Choose product'}
+                  </span>
+                  <span>Change</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button studio-undo"
                   aria-label="Undo"
+                  title="Undo"
                   onClick={undo}
                 >
-                  <Undo2 size={19} />
+                  <Undo2 size={18} />
                 </button>
                 <button
-                  className="icon-button"
+                  type="button"
+                  className="icon-button studio-redo"
                   aria-label="Redo"
+                  title="Redo"
                   onClick={redo}
                 >
-                  <Redo2 size={19} />
+                  <Redo2 size={18} />
                 </button>
                 <button
-                  className="btn secondary"
-                  disabled={
-                    busy || saveBusy || !canEdit || doc.workflowVersion !== 1
-                  }
-                  onClick={() => void saveDocument()}
+                  type="button"
+                  className="text-button studio-top-zoom"
+                  onClick={fitStage}
+                  title="Fit to screen"
+                  aria-label="Fit to screen"
                 >
-                  <Save size={17} /> Save
+                  {fit ? 'Fit' : Math.round(zoom * 100) + '%'}
                 </button>
                 <button
-                  className="btn secondary"
+                  ref={propertiesTrigger}
+                  type="button"
+                  className="icon-button studio-properties-toggle"
+                  aria-label="Toggle properties"
+                  title="Properties"
+                  aria-expanded={propertiesOpen}
+                  aria-controls={`${studioId}-properties`}
+                  onClick={toggleProperties}
+                >
+                  <PanelRight size={18} />
+                </button>
+                {recoveryTools}
+                <button
+                  type="button"
+                  className="icon-button studio-expand-toggle"
+                  aria-label={
+                    expanded
+                      ? 'Exit full-screen editor'
+                      : 'Expand to full-screen editor'
+                  }
+                  title={
+                    expanded
+                      ? 'Exit full-screen editor'
+                      : 'Expand to full-screen editor'
+                  }
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? <Minimize size={17} /> : <Maximize size={17} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-button studio-design-copy"
+                  aria-label="Duplicate design"
+                  title="Duplicate design"
+                  disabled={saveBusy || !canEdit}
+                  onClick={() => duplicateLabel(doc)}
+                >
+                  <Copy size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary studio-editor-cancel"
                   disabled={saveBusy}
                   onClick={cancelEditor}
                 >
                   Cancel
                 </button>
                 <button
-                  className="text-button"
-                  disabled={saveBusy || !canEdit}
-                  onClick={() => duplicateLabel(doc)}
+                  type="button"
+                  className="btn"
+                  aria-label={saveFailed ? 'Retry save' : 'Save'}
+                  disabled={
+                    busy || saveBusy || !canEdit || doc.workflowVersion !== 1
+                  }
+                  onClick={() => void saveDocument()}
                 >
-                  <Copy size={16} /> Duplicate
+                  <Save size={16} /> {saveFailed ? 'Retry' : 'Save'}
                 </button>
                 <button
-                  className="btn"
+                  type="button"
+                  className="btn secondary studio-preview-trigger"
+                  aria-label="Preview/Print"
+                  title="Preview/Print"
                   onClick={() => setSection('Print & Export')}
                 >
-                  <Printer size={17} /> Preview/Print
+                  <Printer size={17} /> <span>Preview/Print</span>
                 </button>
               </div>
-              {doc.workflowVersion !== 1 && (
-                <p className="studio-notice">
-                  This existing design is preserved. Duplicate it to edit an
-                  independent label.
-                </p>
-              )}
-              {doc.workflowVersion === 1 && doc.revision === 0 && (
-                <>
-                  <p className="studio-small-note">
-                    Unsaved draft. Save creates a label; Cancel creates no
-                    record.
-                  </p>
-                  <button
-                    className="text-button"
-                    onClick={() => setShowStarters(!showStarters)}
-                  >
-                    Choose a starting design (optional)
-                  </button>
-                  {showStarters && (
-                    <div className="studio-starters">
-                      {systemLabelTemplates.map((t) => (
-                        <button
-                          className="btn secondary"
-                          key={t.id}
-                          onClick={() => createLabel(t)}
+              <div className="studio-editor-notices">
+                {fontNotices}
+                <FormErrorNotice message={error} reveal={false} />
+                {recoveryMessage && recoveryMessage !== dismissedRecovery && (
+                  <div className="studio-editor-toast">
+                    <p
+                      role={
+                        recoveryMessage.startsWith('Recovery checkpoint failed')
+                          ? 'alert'
+                          : 'status'
+                      }
+                    >
+                      {recoveryMessage}
+                    </p>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Dismiss recovery notification"
+                      onClick={() => dismissRecovery(recoveryMessage)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div
+                className="studio-editor"
+                data-tool-open={!!left}
+                data-properties-open={propertiesOpen}
+              >
+                <nav
+                  ref={railRef}
+                  className="studio-tool-rail"
+                  aria-label="Editor tools"
+                >
+                  {(
+                    [
+                      ['Design', 'Design', LayoutTemplate],
+                      ['Elements', 'Add', Shapes],
+                      ['Fields', 'Fields', Type],
+                      ['Uploads', 'Uploads', Upload],
+                      ['Graphics Library', 'Graphics', Image],
+                      ['Brand Kit', 'Brand', Palette],
+                      ['Layers', 'Layers', Layers],
+                      ['Setup', 'Setup', Database],
+                    ] as const
+                  ).map(([name, shortName, Icon]) => (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-label={name}
+                      aria-pressed={left === name}
+                      aria-controls={`${studioId}-tools`}
+                      onClick={() => {
+                        setLeft(left === name ? '' : name)
+                        setToolSearch('')
+                        if (window.matchMedia?.('(max-width: 1100px)').matches)
+                          setPropertiesOpen(false)
+                      }}
+                    >
+                      <Icon size={18} />
+                      <span>{name}</span>
+                      <span className="studio-tool-short">{shortName}</span>
+                    </button>
+                  ))}
+                </nav>
+                <aside
+                  id={`${studioId}-tools`}
+                  className="studio-left panel"
+                  hidden={!left}
+                  aria-label={left || 'Label tools'}
+                >
+                  <div className="studio-drawer-heading">
+                    <h2>{left === 'Setup' ? 'Label setup' : left}</h2>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label="Close tool panel"
+                      onClick={closeTools}
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                  {left === 'Setup' && (
+                    <div className="studio-inspector-fields">
+                      {sourceControls()}
+                      {doc.workflowVersion === 1 &&
+                        manualLabelFields(doc).length > 0 &&
+                        doc.manualTextReviewedFor !== sourceKey(source) && (
+                          <section
+                            className="studio-manual-review"
+                            role="alert"
+                          >
+                            <h3>Review manually entered text</h3>
+                            <p>
+                              The selected product changed or this design has no
+                              recorded product source. Product-linked fields
+                              update automatically. This editable text stays as
+                              entered:
+                            </p>
+                            <ul>
+                              {manualLabelFields(doc).map((field) => (
+                                <li key={field.id}>
+                                  {field.side === 'back' ? 'Back' : 'Front'}:{' '}
+                                  {field.text}
+                                </li>
+                              ))}
+                            </ul>
+                          </section>
+                        )}
+                      <div className="studio-set-toolbar">
+                        <Control label="Label format">
+                          <select
+                            value={doc.format || 'single'}
+                            onChange={(e) => {
+                              if (e.target.value === 'front-back')
+                                change({
+                                  format: 'front-back',
+                                  renderVersion: 2,
+                                  back: { ...labelLayout(doc), elements: [] },
+                                })
+                              else if (
+                                !doc.back?.elements.length ||
+                                window.confirm(
+                                  'Remove the Back layout from this draft? The saved version remains in history.',
+                                )
+                              ) {
+                                change({ format: 'single', back: undefined })
+                                setEditorSide('front')
+                              }
+                            }}
+                          >
+                            <option value="single">Single label</option>
+                            <option value="front-back">
+                              Front + Back labels
+                            </option>
+                          </select>
+                        </Control>
+                      </div>
+                      <h3>Label size &amp; type</h3>
+                      <Control label="Label type">
+                        <select
+                          value={editorDoc.labelType}
+                          onChange={(e) =>
+                            change({ labelType: e.target.value })
+                          }
                         >
-                          {t.name}
-                        </button>
-                      ))}
+                          {labelTypes.map((t) => (
+                            <option key={t}>{t}</option>
+                          ))}
+                        </select>
+                      </Control>
+                      <Control label="Label size">
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value === '') return
+                            const size = labelSizes[Number(e.target.value)]
+                            if (size) {
+                              dimensions(size.w, size.h)
+                              setDoc((prev) =>
+                                prev ? { ...prev, round: !!size.round } : prev,
+                              )
+                            }
+                          }}
+                        >
+                          <option value="">Custom / choose preset</option>
+                          {labelSizes.map((s, i) => (
+                            <option key={s.name} value={i}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </Control>
+                      <Control label="Dimension display">
+                        <select
+                          value={displayUnit}
+                          onChange={(e) => {
+                            setDisplayUnit(e.target.value as typeof displayUnit)
+                            change({
+                              displayUnit: e.target.value as typeof displayUnit,
+                            })
+                          }}
+                        >
+                          <option value="in">Inches</option>
+                          <option value="mm">Millimeters</option>
+                          <option value="px">Pixels (96 DPI screen)</option>
+                        </select>
+                      </Control>
+                      <div className="studio-two">
+                        {number(
+                          'Width (' + displayUnit + ')',
+                          Number(
+                            (
+                              editorDoc.width /
+                              (displayUnit === 'in'
+                                ? 72
+                                : displayUnit === 'mm'
+                                  ? 72 / 25.4
+                                  : 0.75)
+                            ).toFixed(2),
+                          ),
+                          (v) =>
+                            dimensions(
+                              v *
+                                (displayUnit === 'in'
+                                  ? 72
+                                  : displayUnit === 'mm'
+                                    ? 72 / 25.4
+                                    : 0.75),
+                              editorDoc.height,
+                            ),
+                          0.5,
+                        )}
+                        {number(
+                          'Height (' + displayUnit + ')',
+                          Number(
+                            (
+                              editorDoc.height /
+                              (displayUnit === 'in'
+                                ? 72
+                                : displayUnit === 'mm'
+                                  ? 72 / 25.4
+                                  : 0.75)
+                            ).toFixed(2),
+                          ),
+                          (v) =>
+                            dimensions(
+                              editorDoc.width,
+                              v *
+                                (displayUnit === 'in'
+                                  ? 72
+                                  : displayUnit === 'mm'
+                                    ? 72 / 25.4
+                                    : 0.75),
+                            ),
+                          0.5,
+                        )}
+                      </div>
+                      <button
+                        className="btn secondary"
+                        onClick={() =>
+                          dimensions(editorDoc.height, editorDoc.width)
+                        }
+                      >
+                        Rotate orientation
+                      </button>
+                      {color(
+                        'Label background',
+                        editorDoc.background,
+                        editorDoc.backgroundOpacity ?? 1,
+                        (d, c) => ({
+                          ...d,
+                          background: c.hex,
+                          backgroundOpacity: c.opacity,
+                        }),
+                        true,
+                      )}
+                      {!doc.round && doc.format !== 'front-back' && (
+                        <details className="studio-recovery-panel studio-check">
+                          <summary>
+                            Outer label · repeating contents block
+                          </summary>
+                          <p className="form-hint">
+                            Assortments uses this layout in place of the
+                            single-product artwork. It prints the pack name,
+                            quantities, and one reviewed section per included
+                            product. Save the design, then select it under
+                            Labels → Assortments for an actual-size preview.
+                          </p>
+                          {number(
+                            'Minimum assortment text (pt)',
+                            (doc.assortmentLayout || defaultAssortmentLayout)
+                              .minimumFontSize,
+                            (minimumFontSize) =>
+                              change({
+                                assortmentLayout: {
+                                  ...(doc.assortmentLayout ||
+                                    defaultAssortmentLayout),
+                                  minimumFontSize,
+                                },
+                              }),
+                            7,
+                            36,
+                          )}
+                          {(
+                            Object.keys(
+                              assortmentParentFields,
+                            ) as (keyof typeof assortmentParentFields)[]
+                          ).map((field) => {
+                            const layout =
+                              doc.assortmentLayout || defaultAssortmentLayout
+                            return (
+                              <label
+                                key={field}
+                                className="studio-assortment-field"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={layout.parentFields.includes(field)}
+                                  onChange={(event) =>
+                                    change({
+                                      assortmentLayout: {
+                                        ...layout,
+                                        parentFields: event.target.checked
+                                          ? [...layout.parentFields, field]
+                                          : layout.parentFields.filter(
+                                              (entry) => entry !== field,
+                                            ),
+                                      },
+                                    })
+                                  }
+                                />
+                                {assortmentParentFields[field]}
+                              </label>
+                            )
+                          })}
+                        </details>
+                      )}
+                      {labelCheck}
                     </div>
                   )}
-                </>
-              )}
-              {sourceControls()}
-              {doc.workflowVersion === 1 &&
-                manualLabelFields(doc).length > 0 &&
-                doc.manualTextReviewedFor !== sourceKey(source) && (
-                  <section className="studio-manual-review" role="alert">
-                    <h3>Review manually entered text</h3>
-                    <p>
-                      The selected product changed or this design has no
-                      recorded product source. Product-linked fields update
-                      automatically. This editable text stays as entered:
-                    </p>
-                    <ul>
-                      {manualLabelFields(doc).map((field) => (
-                        <li key={field.id}>
-                          {field.side === 'back' ? 'Back' : 'Front'}:{' '}
-                          {field.text}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              <div className="studio-set-toolbar">
-                <Control label="Label format">
-                  <select
-                    value={doc.format || 'single'}
-                    onChange={(e) => {
-                      if (e.target.value === 'front-back')
-                        change({
-                          format: 'front-back',
-                          renderVersion: 2,
-                          back: { ...labelLayout(doc), elements: [] },
-                        })
-                      else if (
-                        !doc.back?.elements.length ||
-                        window.confirm(
-                          'Remove the Back layout from this draft? The saved version remains in history.',
-                        )
-                      ) {
-                        change({ format: 'single', back: undefined })
-                        setEditorSide('front')
-                      }
-                    }}
-                  >
-                    <option value="single">Single label</option>
-                    <option value="front-back">Front + Back labels</option>
-                  </select>
-                </Control>
-              </div>
-              {compactSideNavigation && sideNavigation}
-              <div className="studio-editor">
-                <aside className="studio-left panel">
-                  <div className="studio-left-tabs">
-                    {['Elements', 'Assets', 'Layers'].map((t, i) => {
-                      const Icon = [Type, ImagePlus, Layers][i]
-                      return (
-                        <button
-                          key={t}
-                          className={left === t ? 'active' : ''}
-                          onClick={() => setLeft(t)}
+                  {left === 'Design' && (
+                    <div className="studio-inspector-fields">
+                      {doc.workflowVersion !== 1 && (
+                        <p className="studio-notice">
+                          This existing design is preserved. Duplicate it to
+                          edit an independent label.
+                        </p>
+                      )}
+                      {doc.workflowVersion === 1 && (
+                        <>
+                          <p className="studio-small-note">
+                            {doc.revision === 0
+                              ? 'Unsaved draft. Save creates a label; Cancel creates no record.'
+                              : 'Starting from a template creates a separate draft; the saved design stays intact.'}
+                          </p>
+                          <button
+                            className="text-button"
+                            onClick={() => setShowStarters(!showStarters)}
+                          >
+                            Choose a starting design (optional)
+                          </button>
+                          {showStarters && (
+                            <div className="studio-starters">
+                              {systemLabelTemplates.map((t) => (
+                                <button
+                                  className="btn secondary"
+                                  key={t.id}
+                                  onClick={() => createLabel(t)}
+                                >
+                                  {t.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {left === 'Brand Kit' && (
+                    <div className="studio-inspector-fields">
+                      <Control label="Brand kit">
+                        <select
+                          value={brandId}
+                          onChange={(e) => {
+                            setBrandId(e.target.value)
+                            if (doc?.workflowVersion === 1)
+                              change({ brandId: e.target.value })
+                          }}
                         >
-                          <Icon size={17} />
-                          {t}
+                          <option value="">Business defaults</option>
+                          {(w.brand_kits || []).map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
+                      </Control>
+                      {brand?.primaryLogoAssetId && (
+                        <button
+                          className="btn secondary"
+                          onClick={() =>
+                            add({
+                              ...newElement('image'),
+                              binding: 'business.logo',
+                              condition: 'nonempty',
+                              width: 70,
+                              height: 70,
+                            })
+                          }
+                        >
+                          Add brand logo
                         </button>
-                      )
-                    })}
-                  </div>
-                  {left === 'Elements' && (
+                      )}
+                      {brand && (
+                        <button
+                          className="btn secondary"
+                          onClick={() =>
+                            change({
+                              background: brand.colors[1] || '#ffffff',
+                              elements: applyFontPairing(editorDoc.elements, {
+                                name: 'Brand Kit',
+                                heading: brand.headingFont || 'Oswald',
+                                body: brand.bodyFont || 'DM Sans',
+                                compliance: brand.complianceFont || 'DM Sans',
+                                accent: brand.accentFont,
+                              }).map((e) =>
+                                e.locked
+                                  ? e
+                                  : {
+                                      ...e,
+                                      color: brand.colors[0] || '#292630',
+                                    },
+                              ),
+                            })
+                          }
+                        >
+                          <Palette size={17} />
+                          Apply brand style
+                        </button>
+                      )}
+                      {brand && (
+                        <>
+                          <p>
+                            Heading: {brand.headingFont || 'Oswald'} · Body:{' '}
+                            {brand.bodyFont || 'DM Sans'}
+                          </p>
+                          <div
+                            className="studio-editor-swatches"
+                            aria-label="Brand colors"
+                          >
+                            {brand.colors.map((hex: string) => (
+                              <span
+                                key={hex}
+                                style={{ backgroundColor: hex }}
+                                title={hex}
+                              />
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {left === 'Fields' && (
                     <div className="studio-element-list">
-                      <h3>Add to your label</h3>
-                      <button onClick={() => add(newElement())}>
-                        <Type size={18} />
-                        <span>Static text</span>
-                      </button>
                       <Control label="Dynamic field">
                         <select
                           value=""
@@ -2291,6 +2823,66 @@ export function LabelStudio({
                           </optgroup>
                         </select>
                       </Control>
+                      <h3>Linked image fields</h3>
+                      <p className="studio-small-note">
+                        Follow the selected product or business automatically.
+                      </p>
+                      {imageBindings.map((binding) => (
+                        <button
+                          key={binding}
+                          className="btn secondary"
+                          onClick={() =>
+                            add({
+                              ...newElement('image'),
+                              binding,
+                              condition: 'nonempty',
+                              width: 90,
+                              height: 90,
+                            })
+                          }
+                        >
+                          <ImagePlus size={17} />
+                          <span>{imageBindingNames[binding]}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {left === 'Graphics Library' && (
+                    <div className="studio-element-list">
+                      <details>
+                        <summary>Original bakery illustrations</summary>
+                        <div className="studio-graphic-grid">
+                          {Object.keys(bakeryGraphics).map((g) => (
+                            <button
+                              title={g}
+                              aria-label={'Add ' + g}
+                              key={g}
+                              onClick={() =>
+                                add({
+                                  ...newElement('illustration'),
+                                  graphic: g,
+                                  width: 60,
+                                  height: 60,
+                                })
+                              }
+                            >
+                              <svg viewBox="0 0 100 100">
+                                <path d={bakeryGraphics[g]} />
+                              </svg>
+                              <small>{g}</small>
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    </div>
+                  )}
+                  {left === 'Elements' && (
+                    <div className="studio-element-list">
+                      <h3>Add to your label</h3>
+                      <button onClick={() => add(newElement())}>
+                        <Type size={18} />
+                        <span>Static text</span>
+                      </button>
                       <button
                         onClick={() =>
                           add({
@@ -2323,82 +2915,63 @@ export function LabelStudio({
                         corner to resize. Arrow keys move precisely. Ctrl/Cmd+C
                         and V copy and paste.
                       </div>
-                      <details>
-                        <summary>Original bakery illustrations</summary>
-                        <div className="studio-graphic-grid">
-                          {Object.keys(bakeryGraphics).map((g) => (
-                            <button
-                              title={g}
-                              aria-label={'Add ' + g}
-                              key={g}
-                              onClick={() =>
-                                add({
-                                  ...newElement('illustration'),
-                                  graphic: g,
-                                  width: 60,
-                                  height: 60,
-                                })
-                              }
-                            >
-                              <svg viewBox="0 0 100 100">
-                                <path d={bakeryGraphics[g]} />
-                              </svg>
-                              <small>{g}</small>
-                            </button>
-                          ))}
-                        </div>
-                      </details>
                     </div>
                   )}
-                  {left === 'Assets' && (
+                  {left === 'Uploads' && (
                     <div className="studio-element-list">
-                      <h3>Linked image fields</h3>
-                      <p className="studio-small-note">
-                        Follow the selected product or business automatically.
-                      </p>
-                      {imageBindings.map((binding) => (
-                        <button
-                          key={binding}
-                          className="btn secondary"
-                          onClick={() =>
-                            add({
-                              ...newElement('image'),
-                              binding,
-                              condition: 'nonempty',
-                              width: 90,
-                              height: 90,
-                            })
+                      <Control label="Search uploads">
+                        <input
+                          type="search"
+                          value={toolSearch}
+                          onChange={(event) =>
+                            setToolSearch(event.target.value)
                           }
-                        >
-                          <ImagePlus size={17} />
-                          <span>{imageBindingNames[binding]}</span>
-                        </button>
-                      ))}
-
+                        />
+                      </Control>
                       <button
+                        type="button"
                         className="btn secondary"
-                        onClick={() => setSection('Graphics Library')}
+                        onClick={() => navigateStudio('Graphics Library')}
                       >
-                        <Upload size={17} />
-                        <span>Upload graphics</span>
+                        Manage uploads
                       </button>
-                      {assets.map((a) => (
-                        <button
-                          className="studio-asset-row"
-                          key={a.id}
-                          onClick={() =>
-                            add({
-                              ...newElement('image'),
-                              assetId: a.id,
-                              width: 90,
-                              height: (90 * a.heightPx) / a.widthPx,
-                            })
-                          }
-                        >
-                          <img src={a.fileUrl} alt="" />
-                          <span>{a.name}</span>
-                        </button>
-                      ))}
+                      <label className="btn secondary studio-quick-upload">
+                        <Upload size={17} /> Upload graphic
+                        <input
+                          className="sr-only"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={!canEdit || busy}
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0]
+                            if (file) void upload(file, 'library')
+                            event.currentTarget.value = ''
+                          }}
+                        />
+                      </label>
+                      {assets
+                        .filter((asset) =>
+                          asset.name
+                            .toLowerCase()
+                            .includes(toolSearch.toLowerCase()),
+                        )
+                        .map((a) => (
+                          <button
+                            className="studio-asset-row"
+                            key={a.id}
+                            onClick={() =>
+                              add({
+                                ...newElement('image'),
+                                assetId: a.id,
+                                width: 90,
+                                height: (90 * a.heightPx) / a.widthPx,
+                              })
+                            }
+                          >
+                            <img src={a.fileUrl} alt="" />
+                            <span>{a.name}</span>
+                          </button>
+                        ))}
                     </div>
                   )}
                   {left === 'Layers' && (
@@ -2462,11 +3035,506 @@ export function LabelStudio({
                   )}
                 </aside>
                 <div className="studio-stage-area">
+                  <div className="studio-stage-frame">
+                    <div
+                      className="studio-scroll-stage"
+                      ref={stageRef}
+                      role="region"
+                      tabIndex={0}
+                      aria-label="Label canvas. Hold Space and drag to pan."
+                      onPointerDownCapture={(event) => {
+                        if (event.pointerType === 'mouse' && event.button === 0)
+                          event.currentTarget.focus({ preventScroll: true })
+                      }}
+                      onContextMenu={(event) => {
+                        const id = (event.target as Element)
+                          .closest('[data-element]')
+                          ?.getAttribute('data-element')
+                        if (!id) return
+                        event.preventDefault()
+                        setSelected(id)
+                        setElementMenu({ x: event.clientX, y: event.clientY })
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          !element ||
+                          !(
+                            event.key === 'ContextMenu' ||
+                            (event.shiftKey && event.key === 'F10')
+                          )
+                        )
+                          return
+                        event.preventDefault()
+                        const bounds =
+                          event.currentTarget.getBoundingClientRect()
+                        setElementMenu({
+                          x: bounds.left + bounds.width / 2,
+                          y: bounds.top + 20,
+                        })
+                      }}
+                      onPointerDown={(event) => {
+                        if (
+                          event.button !== 0 ||
+                          event.target !== event.currentTarget ||
+                          drag.current
+                        )
+                          return
+                        const bounds =
+                          event.currentTarget.getBoundingClientRect()
+                        // Scrollbar gutters are controls, not blank workspace.
+                        if (
+                          event.clientX - bounds.left >=
+                            event.currentTarget.clientWidth ||
+                          event.clientY - bounds.top >=
+                            event.currentTarget.clientHeight
+                        )
+                          return
+                        backgroundPress.current = {
+                          x: event.clientX,
+                          y: event.clientY,
+                          pointerId: event.pointerId,
+                        }
+                      }}
+                      onPointerMove={(event) => {
+                        const press = backgroundPress.current
+                        if (
+                          press &&
+                          Math.hypot(
+                            event.clientX - press.x,
+                            event.clientY - press.y,
+                          ) > 4
+                        )
+                          backgroundPress.current = null
+                      }}
+                      onPointerUp={(event) => {
+                        const press = backgroundPress.current
+                        backgroundPress.current = null
+                        if (
+                          press &&
+                          press.pointerId === event.pointerId &&
+                          Math.hypot(
+                            event.clientX - press.x,
+                            event.clientY - press.y,
+                          ) <= 4 &&
+                          !drag.current
+                        )
+                          setSelected('')
+                      }}
+                      onPointerCancel={() => {
+                        backgroundPress.current = null
+                      }}
+                      onPointerLeave={() => {
+                        backgroundPress.current = null
+                      }}
+                    >
+                      <div
+                        className={`studio-paper ${bleed ? 'with-bleed' : ''}`}
+                        style={{
+                          width: ((editorDoc.width * 96) / 72) * zoom,
+                          height: ((editorDoc.height * 96) / 72) * zoom,
+                        }}
+                        onPointerDown={(event) => {
+                          const target = event.target as Element,
+                            id = target
+                              .closest('[data-element]')
+                              ?.getAttribute('data-element'),
+                            e = editorDoc.elements.find((x) => x.id === id)
+                          if (!e) {
+                            if (
+                              target.closest('.studio-ruler') ||
+                              event.button !== 0
+                            )
+                              return
+                            backgroundPress.current = {
+                              x: event.clientX,
+                              y: event.clientY,
+                              pointerId: event.pointerId,
+                            }
+                            return
+                          }
+                          backgroundPress.current = null
+                          if (
+                            event.shiftKey &&
+                            element?.type === 'text' &&
+                            e.type === 'text'
+                          ) {
+                            setAdditionalText((ids) =>
+                              e.id === selected
+                                ? ids
+                                : ids.includes(e.id)
+                                  ? ids.filter((id) => id !== e.id)
+                                  : [...ids, e.id],
+                            )
+                            event.preventDefault()
+                            return
+                          }
+                          setSelected(e.id)
+                          if (e.locked || event.button > 0) return
+                          event.preventDefault()
+                          event.currentTarget.setPointerCapture?.(
+                            event.pointerId,
+                          )
+                          const handle =
+                              target
+                                .closest('[data-handle]')
+                                ?.getAttribute('data-handle') || '',
+                            point = labelPoint(event)
+                          drag.current = {
+                            id: e.id,
+                            x: point.x,
+                            y: point.y,
+                            original: structuredClone(editorDoc),
+                            master: structuredClone(doc),
+                            mode:
+                              handle === 'rotate'
+                                ? 'rotate'
+                                : handle
+                                  ? 'resize'
+                                  : 'move',
+                            handle:
+                              handle && handle !== 'rotate'
+                                ? (handle as ResizeHandle)
+                                : undefined,
+                            angle: pointerAngle(e, point),
+                            moved: false,
+                          }
+                          if (handle === 'rotate') setRotating(true)
+                        }}
+                        onPointerMove={(event) => {
+                          const move = drag.current
+                          if (!move) return
+                          const point = labelPoint(event),
+                            dx = point.x - move.x,
+                            dy = point.y - move.y,
+                            original = move.original.elements.find(
+                              (e) => e.id === move.id,
+                            )!
+                          if (!move.moved && Math.hypot(dx, dy) < 0.5) return
+                          move.moved = true
+                          const round = (v: number) =>
+                            snap ? Math.round(v / 3) * 3 : v
+                          let patch: Partial<LabelElement> | null = null
+                          if (move.mode === 'rotate') {
+                            const raw =
+                              elementAngle(original) +
+                              pointerAngle(original, point) -
+                              move.angle
+                            patch = setElementAngle(
+                              original,
+                              angleSnap !== event.shiftKey
+                                ? snapAngle(raw)
+                                : normalizeAngle(raw),
+                            )
+                          } else if (move.mode === 'resize' && move.handle)
+                            patch = resizeElement(
+                              original,
+                              move.handle,
+                              point,
+                              {
+                                // Shift temporarily toggles proportional resizing.
+                                keepAspect:
+                                  (aspectLocks[original.id] ??
+                                    keepsAspect(original)) !== event.shiftKey,
+                                snap:
+                                  snap && !original.rotation
+                                    ? (v) => Math.round(v / 3) * 3
+                                    : undefined,
+                              },
+                            )
+                          const nextSide = {
+                            ...move.original,
+                            elements: move.original.elements.map((e) => {
+                              if (patch)
+                                return e.id === move.id ? { ...e, ...patch } : e
+                              if (
+                                (e.id === move.id ||
+                                  (original.groupId &&
+                                    original.groupId === e.groupId)) &&
+                                !e.locked
+                              )
+                                return {
+                                  ...e,
+                                  x: round(e.x + dx),
+                                  y: round(e.y + dy),
+                                }
+                              return e
+                            }),
+                          }
+                          setDoc(
+                            editorSide === 'back' && doc.back
+                              ? { ...doc, back: labelLayout(nextSide) }
+                              : { ...doc, ...labelLayout(nextSide) },
+                          )
+                        }}
+                        onPointerUp={() => {
+                          const move = drag.current
+                          if (move) {
+                            drag.current = null
+                            setRotating(false)
+                            // One continuous drag is one undo step; a plain click
+                            // that only selects adds nothing to history.
+                            if (move.moved) {
+                              history.current = [
+                                ...history.current.slice(-39),
+                                move.master || move.original,
+                              ]
+                              future.current = []
+                              setStatus('Unsaved changes')
+                            }
+                          }
+                        }}
+                        onPointerCancel={() => {
+                          if (drag.current) {
+                            setDoc(drag.current.master || drag.current.original)
+                            drag.current = null
+                            setRotating(false)
+                          }
+                        }}
+                      >
+                        {rulers && (
+                          <div className="studio-ruler" aria-hidden="true">
+                            {Array.from(
+                              { length: Math.ceil(editorDoc.width / 72) },
+                              (_, i) => (
+                                <span key={i}>{i}″</span>
+                              ),
+                            )}
+                          </div>
+                        )}
+                        <LabelCanvas
+                          document={editorDoc}
+                          data={data}
+                          assets={assets}
+                          svgRef={svgRef}
+                          editor
+                          selected={selected}
+                          additionalSelected={selectedTextElements
+                            .filter((entry) => entry.id !== selected)
+                            .map((entry) => entry.id)}
+                          safe={safe}
+                          grid={grid}
+                          zoom={zoom}
+                          rotating={rotating}
+                        />
+                      </div>
+                    </div>
+                    {element && (
+                      <div
+                        ref={toolbarRef}
+                        className="studio-selection-popover"
+                        aria-label="Selected element controls"
+                      >
+                        {element.type === 'text' ? (
+                          <LabelTextToolbar
+                            key={`text-${element.id}`}
+                            element={element}
+                            onPatch={patchElement}
+                            fontPicker={
+                              <FontPicker
+                                onUploadRequest={openFontUpload}
+                                customFonts={customFonts}
+                                compact
+                                displayValue={
+                                  selectedTextElements.some(
+                                    (entry) =>
+                                      textFontName(entry) !==
+                                      textFontName(element),
+                                  )
+                                    ? 'Mixed fonts'
+                                    : textFontName(element)
+                                }
+                                value={element.font}
+                                disabled={
+                                  element.locked || element.type !== 'text'
+                                }
+                                selectedRects={selectedTextRects}
+                                pdfRequiresSfnt={
+                                  doc.renderVersion === 2 ||
+                                  doc.format === 'front-back'
+                                }
+                                nonEmbeddableFonts={nonEmbeddableFonts}
+                                preferences={
+                                  w.settings[0].currentFontPreferences
+                                }
+                                onPreferences={
+                                  canEdit ? saveFontPreferences : undefined
+                                }
+                                onChange={applyFontToText}
+                              />
+                            }
+                            colorPicker={elementColor(
+                              'Text color',
+                              'color',
+                              'colorOpacity',
+                              false,
+                              true,
+                            )}
+                          />
+                        ) : (
+                          <fieldset
+                            className="studio-object-colors"
+                            aria-label="Object appearance"
+                            disabled={element.locked}
+                          >
+                            {element.type === 'shape' &&
+                              elementColor(
+                                'Shape fill',
+                                'fill',
+                                'fillOpacity',
+                                true,
+                              )}
+                            {element.type !== 'image' &&
+                              elementColor(
+                                element.type === 'illustration'
+                                  ? 'Vector stroke color'
+                                  : 'Stroke / border color',
+                                'color',
+                                'colorOpacity',
+                                false,
+                              )}
+                            <LabelOpacityControl
+                              element={element}
+                              onPatch={patchElement}
+                            />
+                          </fieldset>
+                        )}
+                        <div className="studio-actions">
+                          <button
+                            className="icon-button"
+                            aria-label="Duplicate element"
+                            title="Duplicate element"
+                            onClick={duplicate}
+                          >
+                            <Copy size={17} />
+                          </button>
+                          <button
+                            className="icon-button"
+                            aria-label="Delete element"
+                            title="Delete element"
+                            disabled={element.locked}
+                            onClick={deleteElement}
+                          >
+                            <Trash2 size={17} />
+                          </button>
+                          <button
+                            className="icon-button"
+                            aria-label={
+                              element.locked ? 'Unlock element' : 'Lock element'
+                            }
+                            title={
+                              element.locked ? 'Unlock element' : 'Lock element'
+                            }
+                            onClick={toggleElementLock}
+                          >
+                            {element.locked ? (
+                              <LockKeyhole size={17} />
+                            ) : (
+                              <UnlockKeyhole size={17} />
+                            )}
+                          </button>
+                        </div>
+                        <button
+                          className="icon-button"
+                          type="button"
+                          aria-label="More element properties"
+                          aria-expanded={propertiesOpen}
+                          aria-controls={`${studioId}-properties`}
+                          onClick={toggleProperties}
+                        >
+                          <SlidersHorizontal size={17} />
+                        </button>
+                      </div>
+                    )}
+                    {element && (
+                      <DropdownMenu
+                        modal={false}
+                        open={!!elementMenu}
+                        onOpenChange={(open) => {
+                          if (!open) setElementMenu(null)
+                        }}
+                      >
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-hidden="true"
+                            tabIndex={-1}
+                            className="studio-element-menu-anchor"
+                            style={{
+                              left: elementMenu?.x,
+                              top: elementMenu?.y,
+                            }}
+                          />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          onCloseAutoFocus={(event) => {
+                            event.preventDefault()
+                            stageRef.current?.focus({ preventScroll: true })
+                          }}
+                        >
+                          <DropdownMenuItem onSelect={duplicate}>
+                            Duplicate element
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={toggleElementLock}>
+                            {element.locked ? 'Unlock element' : 'Lock element'}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={openProperties}>
+                            Position, align &amp; layer order
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={element.locked}
+                            onSelect={deleteElement}
+                          >
+                            Delete element
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                  <div className="studio-pages-strip">
+                    {sideNavigation}
+                    {!doc.back ? (
+                      <details className="studio-flyout studio-pages-menu">
+                        <summary aria-label="Add label side">
+                          <Plus size={17} /> <span>Add Back</span>
+                        </summary>
+                        <div>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => addBack(false)}
+                          >
+                            Blank Back
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => addBack(true)}
+                          >
+                            Duplicate Front as Back
+                          </button>
+                        </div>
+                      </details>
+                    ) : (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Swap Front and Back"
+                        title="Swap Front and Back"
+                        onClick={swapSides}
+                      >
+                        <ArrowLeftRight size={17} />
+                      </button>
+                    )}
+                  </div>
                   <div className="studio-canvas-tools">
+                    <span className="studio-dimension">
+                      {(editorDoc.width / 72).toFixed(2)} ×{' '}
+                      {(editorDoc.height / 72).toFixed(2)} in
+                    </span>
                     <button
                       className="icon-button"
                       aria-label="Zoom out"
-                      onClick={() => setZoom((z) => Math.max(0.25, z - 0.1))}
+                      onClick={() => setZoom(zoom / 1.15)}
                     >
                       <ZoomOut size={18} />
                     </button>
@@ -2474,296 +3542,98 @@ export function LabelStudio({
                     <button
                       className="icon-button"
                       aria-label="Zoom in"
-                      onClick={() => setZoom((z) => Math.min(2, z + 0.1))}
+                      onClick={() => setZoom(zoom * 1.15)}
                     >
                       <ZoomIn size={18} />
                     </button>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={safe}
-                        onChange={(e) => setSafe(e.target.checked)}
-                      />
-                      Safe area
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={grid}
-                        onChange={(e) => setGrid(e.target.checked)}
-                      />
-                      Grid
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={snap}
-                        onChange={(e) => setSnap(e.target.checked)}
-                      />
-                      Snap
-                    </label>
-                    <label title="Snap rotation to 15° steps. Hold Shift while rotating to toggle.">
-                      <input
-                        type="checkbox"
-                        checked={angleSnap}
-                        onChange={(e) => setAngleSnap(e.target.checked)}
-                      />
-                      Snap angles
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={bleed}
-                        onChange={(e) => setBleed(e.target.checked)}
-                      />
-                      Bleed guide
-                    </label>
-                  </div>
-                  <div
-                    className="studio-scroll-stage"
-                    onPointerDown={(event) => {
-                      if (
-                        event.button !== 0 ||
-                        event.target !== event.currentTarget ||
-                        drag.current
-                      )
-                        return
-                      const bounds = event.currentTarget.getBoundingClientRect()
-                      // Scrollbar gutters are controls, not blank workspace.
-                      if (
-                        event.clientX - bounds.left >=
-                          event.currentTarget.clientWidth ||
-                        event.clientY - bounds.top >=
-                          event.currentTarget.clientHeight
-                      )
-                        return
-                      backgroundPress.current = {
-                        x: event.clientX,
-                        y: event.clientY,
-                        pointerId: event.pointerId,
-                      }
-                    }}
-                    onPointerMove={(event) => {
-                      const press = backgroundPress.current
-                      if (
-                        press &&
-                        Math.hypot(
-                          event.clientX - press.x,
-                          event.clientY - press.y,
-                        ) > 4
-                      )
-                        backgroundPress.current = null
-                    }}
-                    onPointerUp={(event) => {
-                      const press = backgroundPress.current
-                      backgroundPress.current = null
-                      if (
-                        press &&
-                        press.pointerId === event.pointerId &&
-                        Math.hypot(
-                          event.clientX - press.x,
-                          event.clientY - press.y,
-                        ) <= 4 &&
-                        !drag.current
-                      )
-                        setSelected('')
-                    }}
-                    onPointerCancel={() => {
-                      backgroundPress.current = null
-                    }}
-                    onPointerLeave={() => {
-                      backgroundPress.current = null
-                    }}
-                  >
-                    <div
-                      className={`studio-paper ${bleed ? 'with-bleed' : ''}`}
-                      style={{
-                        width: ((editorDoc.width * 96) / 72) * zoom,
-                        height: ((editorDoc.height * 96) / 72) * zoom,
-                      }}
-                      onPointerDown={(event) => {
-                        const target = event.target as Element,
-                          id = target
-                            .closest('[data-element]')
-                            ?.getAttribute('data-element'),
-                          e = editorDoc.elements.find((x) => x.id === id)
-                        if (!e) {
-                          if (
-                            target.closest('.studio-ruler') ||
-                            event.button !== 0
-                          )
-                            return
-                          backgroundPress.current = {
-                            x: event.clientX,
-                            y: event.clientY,
-                            pointerId: event.pointerId,
-                          }
-                          return
-                        }
-                        backgroundPress.current = null
-                        if (event.shiftKey && element?.type === 'text' && e.type === 'text') {
-                          setAdditionalText((ids) => e.id === selected ? ids : ids.includes(e.id) ? ids.filter((id) => id !== e.id) : [...ids, e.id])
-                          event.preventDefault()
-                          return
-                        }
-                        setSelected(e.id)
-                        if (e.locked || event.button > 0) return
-                        event.preventDefault()
-                        event.currentTarget.setPointerCapture?.(event.pointerId)
-                        const handle =
-                            target
-                              .closest('[data-handle]')
-                              ?.getAttribute('data-handle') || '',
-                          point = labelPoint(event)
-                        drag.current = {
-                          id: e.id,
-                          x: point.x,
-                          y: point.y,
-                          original: structuredClone(editorDoc),
-                          master: structuredClone(doc),
-                          mode:
-                            handle === 'rotate'
-                              ? 'rotate'
-                              : handle
-                                ? 'resize'
-                                : 'move',
-                          handle:
-                            handle && handle !== 'rotate'
-                              ? (handle as ResizeHandle)
-                              : undefined,
-                          angle: pointerAngle(e, point),
-                          moved: false,
-                        }
-                        if (handle === 'rotate') setRotating(true)
-                      }}
-                      onPointerMove={(event) => {
-                        const move = drag.current
-                        if (!move) return
-                        const point = labelPoint(event),
-                          dx = point.x - move.x,
-                          dy = point.y - move.y,
-                          original = move.original.elements.find(
-                            (e) => e.id === move.id,
-                          )!
-                        if (!move.moved && Math.hypot(dx, dy) < 0.5) return
-                        move.moved = true
-                        const round = (v: number) =>
-                          snap ? Math.round(v / 3) * 3 : v
-                        let patch: Partial<LabelElement> | null = null
-                        if (move.mode === 'rotate') {
-                          const raw =
-                            elementAngle(original) +
-                            pointerAngle(original, point) -
-                            move.angle
-                          patch = setElementAngle(
-                            original,
-                            angleSnap !== event.shiftKey
-                              ? snapAngle(raw)
-                              : normalizeAngle(raw),
-                          )
-                        } else if (move.mode === 'resize' && move.handle)
-                          patch = resizeElement(original, move.handle, point, {
-                            // Shift temporarily toggles proportional resizing.
-                            keepAspect:
-                              (aspectLocks[original.id] ??
-                                keepsAspect(original)) !== event.shiftKey,
-                            snap:
-                              snap && !original.rotation
-                                ? (v) => Math.round(v / 3) * 3
-                                : undefined,
-                          })
-                        const nextSide = {
-                          ...move.original,
-                          elements: move.original.elements.map((e) => {
-                            if (patch)
-                              return e.id === move.id ? { ...e, ...patch } : e
-                            if (
-                              (e.id === move.id ||
-                                (original.groupId &&
-                                  original.groupId === e.groupId)) &&
-                              !e.locked
-                            )
-                              return {
-                                ...e,
-                                x: round(e.x + dx),
-                                y: round(e.y + dy),
-                              }
-                            return e
-                          }),
-                        }
-                        setDoc(
-                          editorSide === 'back' && doc.back
-                            ? { ...doc, back: labelLayout(nextSide) }
-                            : { ...doc, ...labelLayout(nextSide) },
-                        )
-                      }}
-                      onPointerUp={() => {
-                        const move = drag.current
-                        if (move) {
-                          drag.current = null
-                          setRotating(false)
-                          // One continuous drag is one undo step; a plain click
-                          // that only selects adds nothing to history.
-                          if (move.moved) {
-                            history.current = [
-                              ...history.current.slice(-39),
-                              move.master || move.original,
-                            ]
-                            future.current = []
-                            setStatus('Unsaved changes')
-                          }
-                        }
-                      }}
-                      onPointerCancel={() => {
-                        if (drag.current) {
-                          setDoc(drag.current.master || drag.current.original)
-                          drag.current = null
-                          setRotating(false)
-                        }
-                      }}
+                    <button
+                      type="button"
+                      className="text-button"
+                      aria-pressed={fit}
+                      onClick={fitStage}
                     >
-                      <div className="studio-ruler" aria-hidden="true">
-                        {Array.from(
-                          { length: Math.ceil(editorDoc.width / 72) },
-                          (_, i) => (
-                            <span key={i}>{i}″</span>
-                          ),
-                        )}
+                      Fit
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setZoom(1)}
+                    >
+                      100%
+                    </button>
+                    <details className="studio-flyout studio-view-menu">
+                      <summary>View</summary>
+                      <div>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={safe}
+                            onChange={(e) => setSafe(e.target.checked)}
+                          />
+                          Safe area
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={grid}
+                            onChange={(e) => setGrid(e.target.checked)}
+                          />
+                          Grid
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={snap}
+                            onChange={(e) => setSnap(e.target.checked)}
+                          />
+                          Snap
+                        </label>
+                        <label title="Snap rotation to 15° steps. Hold Shift while rotating to toggle.">
+                          <input
+                            type="checkbox"
+                            checked={angleSnap}
+                            onChange={(e) => setAngleSnap(e.target.checked)}
+                          />
+                          Snap angles
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={bleed}
+                            onChange={(e) => setBleed(e.target.checked)}
+                          />
+                          Bleed guide
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={rulers}
+                            onChange={(event) =>
+                              setRulers(event.target.checked)
+                            }
+                          />{' '}
+                          Rulers
+                        </label>
                       </div>
-                      <LabelCanvas
-                        document={editorDoc}
-                        data={data}
-                        assets={assets}
-                        svgRef={svgRef}
-                        editor
-                        selected={selected}
-                        additionalSelected={selectedTextElements.filter((entry) => entry.id !== selected).map((entry) => entry.id)}
-                        safe={safe}
-                        grid={grid}
-                        zoom={zoom}
-                        rotating={rotating}
-                      />
-                    </div>
+                    </details>
                   </div>
-                  <p className="studio-dimension">
-                    {(editorDoc.width / 72).toFixed(2)} ×{' '}
-                    {(editorDoc.height / 72).toFixed(2)} inches · dimensions,
-                    not screen size · ⅛″ safe margin
-                  </p>
-                  <details className="studio-mobile-data">
-                    <summary>Preview data & Label Check</summary>
-                    {sourceControls()}
-                    {labelCheck}
-                  </details>
                 </div>
-                <aside className="studio-inspector panel">
-                  <div className="studio-panel-title">
-                    <SlidersHorizontal size={18} />
-                    <h3>
-                      {element
-                        ? 'Element settings'
-                        : 'Select an element to edit'}
-                    </h3>
+                <aside
+                  id={`${studioId}-properties`}
+                  className="studio-inspector panel"
+                  aria-label="Element properties"
+                  hidden={!propertiesOpen}
+                >
+                  <div className="studio-drawer-heading">
+                    <h2>Properties</h2>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label="Close properties"
+                      onClick={closeProperties}
+                    >
+                      <X size={18} />
+                    </button>
                   </div>
                   {element ? (
                     <div className="studio-inspector-fields studio-element-fields">
@@ -2779,87 +3649,7 @@ export function LabelStudio({
                               : element.type}
                           {element.locked ? ' · locked' : ''}
                         </p>
-                        <div className="studio-actions">
-                          <button
-                            className="icon-button"
-                            aria-label="Duplicate element"
-                            title="Duplicate element"
-                            onClick={duplicate}
-                          >
-                            <Copy size={17} />
-                          </button>
-                          <button
-                            className="icon-button"
-                            aria-label="Delete element"
-                            title="Delete element"
-                            disabled={element.locked}
-                            onClick={() => {
-                              change({
-                                elements: editorDoc.elements.filter(
-                                  (e) => e.id !== selected,
-                                ),
-                              })
-                              setSelected('')
-                            }}
-                          >
-                            <Trash2 size={17} />
-                          </button>
-                          <button
-                            className="icon-button"
-                            aria-label={
-                              element.locked ? 'Unlock element' : 'Lock element'
-                            }
-                            title={
-                              element.locked ? 'Unlock element' : 'Lock element'
-                            }
-                            onClick={() =>
-                              change({
-                                elements: editorDoc.elements.map((e) =>
-                                  e.id === selected
-                                    ? { ...e, locked: !e.locked }
-                                    : e,
-                                ),
-                              })
-                            }
-                          >
-                            {element.locked ? (
-                              <LockKeyhole size={17} />
-                            ) : (
-                              <UnlockKeyhole size={17} />
-                            )}
-                          </button>
-                        </div>
                       </div>
-                      <LabelTextToolbar
-                        key={`text-${element.id}`}
-                        element={element}
-                        onPatch={patchElement}
-                        fontPicker={
-                          <FontPicker
-                            onUploadRequest={openFontUpload}
-                            customFonts={customFonts}
-                            compact
-                            displayValue={selectedTextElements.some((entry) => textFontName(entry) !== textFontName(element)) ? 'Mixed fonts' : textFontName(element)}
-                            value={element.font}
-                            disabled={element.locked || element.type !== 'text'}
-                            selectedRects={selectedTextRects}
-                            pdfRequiresSfnt={doc.renderVersion === 2 || doc.format === 'front-back'}
-                            nonEmbeddableFonts={nonEmbeddableFonts}
-                            preferences={w.settings[0].currentFontPreferences}
-                            onPreferences={
-                              canEdit ? saveFontPreferences : undefined
-                            }
-                            onChange={applyFontToText}
-                          />
-                        }
-                        colorPicker={elementColor(
-                          'Text color',
-                          'color',
-                          'colorOpacity',
-                          false,
-                          true,
-                        )}
-                      />
                       <LabelGeometryToolbar
                         element={element}
                         onPatch={patchElement}
@@ -3008,17 +3798,6 @@ export function LabelStudio({
                             )}
                         </>
                       )}
-                      {element.type !== 'image' &&
-                        element.type !== 'text' &&
-                        elementColor(
-                          element.type === 'illustration'
-                            ? 'Vector stroke color'
-                            : 'Stroke / border color',
-                          'color',
-                          'colorOpacity',
-                        )}
-                      {element.type === 'shape' &&
-                        elementColor('Shape fill', 'fill', 'fillOpacity', true)}
                       {element.type === 'text' &&
                         (element.binding === 'recipe.ingredients' ||
                           (!element.binding &&
@@ -3069,8 +3848,9 @@ export function LabelStudio({
                                   legal-compliance guarantee.
                                 </p>
                                 <p className="form-hint">
-                                  Keep the ingredient box within the ⅛-inch safe area.
-                                  Fitting reserves glyph padding and the font’s full line height.
+                                  Keep the ingredient box within the ⅛-inch safe
+                                  area. Fitting reserves glyph padding and the
+                                  font’s full line height.
                                 </p>
                                 <p role="status">
                                   Fitted size:{' '}
@@ -3118,13 +3898,24 @@ export function LabelStudio({
                                       textSelection[1] <= textSelection[0]
                                     }
                                     selectedRects={selectedTextRects}
-                                    pdfRequiresSfnt={doc.renderVersion === 2 || doc.format === 'front-back'}
+                                    pdfRequiresSfnt={
+                                      doc.renderVersion === 2 ||
+                                      doc.format === 'front-back'
+                                    }
                                     nonEmbeddableFonts={nonEmbeddableFonts}
                                     onUploadRequest={openFontUpload}
-                                    preferences={w.settings[0].currentFontPreferences}
-                                    onPreferences={canEdit ? saveFontPreferences : undefined}
+                                    preferences={
+                                      w.settings[0].currentFontPreferences
+                                    }
+                                    onPreferences={
+                                      canEdit ? saveFontPreferences : undefined
+                                    }
                                     onChange={(font) => {
-                                      if (textFontName(element, textSelection) === font) return
+                                      if (
+                                        textFontName(element, textSelection) ===
+                                        font
+                                      )
+                                        return
                                       try {
                                         patchElement({
                                           textRuns: applySelectionFont(
@@ -3245,295 +4036,17 @@ export function LabelStudio({
                           </details>
                         </div>
                       </details>
-                      <button
-                        className="text-button"
-                        onClick={() => setSelected('')}
-                      >
+                      <button className="text-button" onClick={openSetup}>
                         Edit label setup
                       </button>
                     </div>
                   ) : (
-                    <div className="studio-inspector-fields">
-                      <Control label="Label type">
-                        <select
-                          value={editorDoc.labelType}
-                          onChange={(e) =>
-                            change({ labelType: e.target.value })
-                          }
-                        >
-                          {labelTypes.map((t) => (
-                            <option key={t}>{t}</option>
-                          ))}
-                        </select>
-                      </Control>
-                      <Control label="Label size">
-                        <select
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value === '') return
-                            const size = labelSizes[Number(e.target.value)]
-                            if (size) {
-                              dimensions(size.w, size.h)
-                              setDoc((prev) =>
-                                prev ? { ...prev, round: !!size.round } : prev,
-                              )
-                            }
-                          }}
-                        >
-                          <option value="">Custom / choose preset</option>
-                          {labelSizes.map((s, i) => (
-                            <option key={s.name} value={i}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </select>
-                      </Control>
-                      <Control label="Dimension display">
-                        <select
-                          value={displayUnit}
-                          onChange={(e) => {
-                            setDisplayUnit(e.target.value as typeof displayUnit)
-                            change({
-                              displayUnit: e.target.value as typeof displayUnit,
-                            })
-                          }}
-                        >
-                          <option value="in">Inches</option>
-                          <option value="mm">Millimeters</option>
-                          <option value="px">Pixels (96 DPI screen)</option>
-                        </select>
-                      </Control>
-                      <div className="studio-two">
-                        {number(
-                          'Width (' + displayUnit + ')',
-                          Number(
-                            (
-                              editorDoc.width /
-                              (displayUnit === 'in'
-                                ? 72
-                                : displayUnit === 'mm'
-                                  ? 72 / 25.4
-                                  : 0.75)
-                            ).toFixed(2),
-                          ),
-                          (v) =>
-                            dimensions(
-                              v *
-                                (displayUnit === 'in'
-                                  ? 72
-                                  : displayUnit === 'mm'
-                                    ? 72 / 25.4
-                                    : 0.75),
-                              editorDoc.height,
-                            ),
-                          0.5,
-                        )}
-                        {number(
-                          'Height (' + displayUnit + ')',
-                          Number(
-                            (
-                              editorDoc.height /
-                              (displayUnit === 'in'
-                                ? 72
-                                : displayUnit === 'mm'
-                                  ? 72 / 25.4
-                                  : 0.75)
-                            ).toFixed(2),
-                          ),
-                          (v) =>
-                            dimensions(
-                              editorDoc.width,
-                              v *
-                                (displayUnit === 'in'
-                                  ? 72
-                                  : displayUnit === 'mm'
-                                    ? 72 / 25.4
-                                    : 0.75),
-                            ),
-                          0.5,
-                        )}
-                      </div>
-                      <button
-                        className="btn secondary"
-                        onClick={() =>
-                          dimensions(editorDoc.height, editorDoc.width)
-                        }
-                      >
-                        Rotate orientation
-                      </button>
-                      {color(
-                        'Label background',
-                        editorDoc.background,
-                        editorDoc.backgroundOpacity ?? 1,
-                        (d, c) => ({
-                          ...d,
-                          background: c.hex,
-                          backgroundOpacity: c.opacity,
-                        }),
-                        true,
-                      )}
-                      {!doc.round && doc.format !== 'front-back' && (
-                        <details className="studio-recovery-panel studio-check">
-                          <summary>Outer label · repeating contents block</summary>
-                          <p className="form-hint">
-                            Assortments uses this layout in place of the
-                            single-product artwork. It prints the pack name,
-                            quantities, and one reviewed section per included
-                            product. Save the design, then select it under
-                            Labels → Assortments for an actual-size preview.
-                          </p>
-                          {number(
-                            'Minimum assortment text (pt)',
-                            (doc.assortmentLayout || defaultAssortmentLayout).minimumFontSize,
-                            (minimumFontSize) => change({ assortmentLayout: {
-                              ...(doc.assortmentLayout || defaultAssortmentLayout),
-                              minimumFontSize,
-                            } }),
-                            7,
-                            36,
-                          )}
-                          {(Object.keys(assortmentParentFields) as (keyof typeof assortmentParentFields)[]).map((field) => {
-                            const layout = doc.assortmentLayout || defaultAssortmentLayout
-                            return (
-                              <label key={field} className="studio-assortment-field">
-                                <input
-                                  type="checkbox"
-                                  checked={layout.parentFields.includes(field)}
-                                  onChange={(event) => change({ assortmentLayout: {
-                                    ...layout,
-                                    parentFields: event.target.checked
-                                      ? [...layout.parentFields, field]
-                                      : layout.parentFields.filter((entry) => entry !== field),
-                                  } })}
-                                />
-                                {assortmentParentFields[field]}
-                              </label>
-                            )
-                          })}
-                        </details>
-                      )}
-                      {sourceControls()}
-                      <Control label="Brand kit">
-                        <select
-                          value={brandId}
-                          onChange={(e) => {
-                            setBrandId(e.target.value)
-                            if (doc?.workflowVersion === 1)
-                              change({ brandId: e.target.value })
-                          }}
-                        >
-                          <option value="">Business defaults</option>
-                          {(w.brand_kits || []).map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      </Control>
-                      {brand?.primaryLogoAssetId && (
-                        <button
-                          className="btn secondary"
-                          onClick={() =>
-                            add({
-                              ...newElement('image'),
-                              binding: 'business.logo',
-                              condition: 'nonempty',
-                              width: 70,
-                              height: 70,
-                            })
-                          }
-                        >
-                          Add brand logo
-                        </button>
-                      )}
-                      {brand && (
-                        <button
-                          className="btn secondary"
-                          onClick={() =>
-                            change({
-                              background: brand.colors[1] || '#ffffff',
-                              elements: applyFontPairing(editorDoc.elements, {
-                                name: 'Brand Kit',
-                                heading: brand.headingFont || 'Oswald',
-                                body: brand.bodyFont || 'DM Sans',
-                                compliance: brand.complianceFont || 'DM Sans',
-                                accent: brand.accentFont,
-                              }).map((e) =>
-                                e.locked
-                                  ? e
-                                  : {
-                                      ...e,
-                                      color: brand.colors[0] || '#292630',
-                                    },
-                              ),
-                            })
-                          }
-                        >
-                          <Palette size={17} />
-                          Apply brand style
-                        </button>
-                      )}
-                      {labelCheck}
-                      <details>
-                        <summary>Saved versions</summary>
-                        {(w.label_versions || [])
-                          .filter((v) => v.templateId === doc.id)
-                          .slice()
-                          .reverse()
-                          .map((v) => (
-                            <button
-                              className="text-button"
-                              key={v.id}
-                              onClick={() =>
-                                commit({
-                                  ...v.document,
-                                  revision: revision.current,
-                                })
-                              }
-                            >
-                              Restore v{v.revision} ·{' '}
-                              {new Date(v.savedAt).toLocaleString()}
-                            </button>
-                          ))}
-                      </details>
-                    </div>
+                    <p className="studio-inspector-empty">
+                      Select an element on the canvas or in Layers.
+                    </p>
                   )}
                 </aside>
               </div>
-              <footer className="studio-submission-footer">
-                <FormErrorNotice message={error}>
-                  {saveFailed && (
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      disabled={saveBusy}
-                      onClick={() => void saveDocument()}
-                    >
-                      Retry save
-                    </button>
-                  )}
-                </FormErrorNotice>
-                <div className="button-row">
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={saveBusy}
-                    onClick={cancelEditor}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={
-                      busy || saveBusy || !canEdit || doc.workflowVersion !== 1
-                    }
-                    onClick={() => void saveDocument()}
-                  >
-                    {saveBusy ? 'Saving…' : 'Save label'}
-                  </button>
-                </div>
-              </footer>
             </>
           )}
           {section === 'Graphics Library' && (

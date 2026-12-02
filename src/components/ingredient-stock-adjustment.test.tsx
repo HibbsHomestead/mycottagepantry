@@ -179,6 +179,16 @@ it('does not relabel a grams balance when no verified weight-per-each relationsh
   expect(screen.queryByText('34 each on hand')).not.toBeInTheDocument()
   expect(screen.queryByText(/Resulting balance/)).not.toBeInTheDocument()
 })
+it('previews the waste decrease and alerts when positive waste would add stock', () => {
+  const item = { id: 'unposted', name: 'Fixture only', unit: 'each', quantity: 40 }
+  const draft = { type: 'waste', quantity: -4, unit: 'each' }
+  const change = vi.fn()
+  const { rerender } = render(<IngredientStockAdjustment item={item} draft={draft} change={change} />)
+  expect(screen.getByText(/This will reduce stock from 40 to 36 each/)).toBeVisible()
+  rerender(<IngredientStockAdjustment item={item} draft={{ ...draft, quantity: 4 }} change={change} />)
+  expect(screen.getByRole('alert')).toHaveTextContent('This activity reduces stock.')
+  expect(screen.queryByText(/reduce stock from 40 to 36 each/)).not.toBeInTheDocument()
+})
 it('labels the converted cost and quantity together as each, even when the internal basis is grams', () => {
   render(
     <IngredientCostCards

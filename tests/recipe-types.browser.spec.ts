@@ -91,7 +91,7 @@ for (const width of [1440, 390]) {
       return route.fulfill({ json: { workspace, role: 'Owner', demo: false } })
     })
     await page.goto(workspaceFixtureUrl('Recipes'))
-    const filters = page.getByRole('group', { name: 'Recipe type filter' })
+    const filters = page.getByRole('tablist', { name: 'Recipe type filter' })
     const cards = page.locator('.recipe-card')
     const search = page.getByRole('textbox', { name: 'Search recipes' })
     await search.fill('Fixture')
@@ -106,12 +106,12 @@ for (const width of [1440, 390]) {
     await expect(page.locator('.recipe-type-review')).toContainText(
       'Fixture Legacy Mix',
     )
-    await filters.getByRole('button', { name: 'Recipes', exact: true }).click()
+    await filters.getByRole('tab', { name: 'Recipes', exact: true }).click()
     await expect(cards).toHaveCount(2)
     await expect(cards.first().locator('.recipe-type-badge')).toHaveText(
       'Recipe',
     )
-    await filters.getByRole('button', { name: 'Compound & Prep' }).click()
+    await filters.getByRole('tab', { name: 'Compound & Prep' }).click()
     await expect(cards).toHaveCount(2)
     await page
       .getByLabel('Filter by recipe category')
@@ -148,9 +148,8 @@ for (const width of [1440, 390]) {
       .getByRole('dialog')
       .locator('[data-slot=dialog-close]')
       .click()
-    await page
-      .getByRole('button', { name: 'Create compound/prep recipe' })
-      .click()
+    await page.getByRole('button', { name: 'More recipe actions' }).click()
+    await page.getByRole('menuitem', { name: 'Create compound/prep recipe' }).click()
     await expect(
       page.getByRole('checkbox', { name: 'Recipe type: Compound prep' }),
     ).toBeChecked()

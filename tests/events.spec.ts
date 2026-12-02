@@ -47,7 +47,7 @@ for (const viewport of [
         expect(bounds!.x).toBeGreaterThanOrEqual(0)
         expect(bounds!.width).toBeLessThanOrEqual(viewport.width)
         await dialog
-          .getByRole('button', { name: 'Sales & financials', exact: true })
+          .getByRole('tab', { name: 'Sales & financials', exact: true })
           .click()
         await expect(
           dialog.getByRole('heading', { name: 'Event financial results' }),

@@ -94,6 +94,25 @@ export function StudioToolButton({
   )
 }
 
+export function LabelOpacityControl({
+  element,
+  onPatch,
+}: {
+  element: LabelElement
+  onPatch: (patch: Partial<LabelElement>) => void
+}) {
+  return (
+    <CompactNumber
+      label="Opacity"
+      shortLabel="Opacity"
+      unit="%"
+      value={Number((element.opacity * 100).toPrecision(12))}
+      max={100}
+      onChange={(percent) => onPatch({ opacity: percent / 100 })}
+    />
+  )
+}
+
 export function LabelTextToolbar({
   element,
   fontPicker,
@@ -124,115 +143,123 @@ export function LabelTextToolbar({
           onChange={(fontSize) => onPatch({ fontSize })}
         />
       </div>
-      <div className="studio-tool-row">
-        <div className="studio-tool-group" role="group" aria-label="Text style">
-          <StudioToolButton
-            label="Bold"
-            active={isText && element.bold}
-            onClick={() => onPatch({ bold: !element.bold })}
+      <div className="studio-text-options">
+        <div className="studio-tool-row">
+          <div
+            className="studio-tool-group"
+            role="group"
+            aria-label="Text style"
           >
-            <Bold size={16} />
-          </StudioToolButton>
-          <StudioToolButton
-            label="Italic"
-            active={isText && element.italic}
-            onClick={() => onPatch({ italic: !element.italic })}
-          >
-            <Italic size={16} />
-          </StudioToolButton>
-          <StudioToolButton
-            label="Underline"
-            active={isText && element.underline}
-            onClick={() => onPatch({ underline: !element.underline })}
-          >
-            <Underline size={16} />
-          </StudioToolButton>
-        </div>
-        <label
-          className="studio-case-control"
-          title={`Text case: ${element.textCase}`}
-          data-active={isText && element.textCase !== 'none'}
-        >
-          <span aria-hidden="true">Aa</span>
-          <select
-            aria-label="Text case"
-            value={element.textCase}
-            onChange={(e) =>
-              onPatch({ textCase: e.target.value as LabelElement['textCase'] })
-            }
-          >
-            <option value="none">Original case</option>
-            <option value="upper">UPPERCASE</option>
-            <option value="lower">lowercase</option>
-            <option value="title">Title Case</option>
-          </select>
-        </label>
-        {colorPicker}
-      </div>
-      <div className="studio-tool-row">
-        <div
-          className="studio-tool-group"
-          role="group"
-          aria-label="Horizontal alignment"
-        >
-          {(
-            [
-              ['left', 'Align left', AlignLeft],
-              ['center', 'Align center', AlignCenter],
-              ['right', 'Align right', AlignRight],
-            ] as const
-          ).map(([align, label, Icon]) => (
             <StudioToolButton
-              key={align}
-              label={label}
-              active={isText && element.align === align}
-              onClick={() => onPatch({ align })}
+              label="Bold"
+              active={isText && element.bold}
+              onClick={() => onPatch({ bold: !element.bold })}
             >
-              <Icon size={16} />
+              <Bold size={16} />
             </StudioToolButton>
-          ))}
-        </div>
-        <div
-          className="studio-tool-group"
-          role="group"
-          aria-label="Vertical alignment"
-        >
-          {(
-            [
-              ['top', 'Align top', AlignVerticalJustifyStart],
-              ['middle', 'Align middle', AlignVerticalJustifyCenter],
-              ['bottom', 'Align bottom', AlignVerticalJustifyEnd],
-            ] as const
-          ).map(([vertical, label, Icon]) => (
             <StudioToolButton
-              key={vertical}
-              label={label}
-              active={isText && element.vertical === vertical}
-              onClick={() => onPatch({ vertical })}
+              label="Italic"
+              active={isText && element.italic}
+              onClick={() => onPatch({ italic: !element.italic })}
             >
-              <Icon size={16} />
+              <Italic size={16} />
             </StudioToolButton>
-          ))}
+            <StudioToolButton
+              label="Underline"
+              active={isText && element.underline}
+              onClick={() => onPatch({ underline: !element.underline })}
+            >
+              <Underline size={16} />
+            </StudioToolButton>
+          </div>
+          <label
+            className="studio-case-control"
+            title={`Text case: ${element.textCase}`}
+            data-active={isText && element.textCase !== 'none'}
+          >
+            <span aria-hidden="true">Aa</span>
+            <select
+              aria-label="Text case"
+              value={element.textCase}
+              onChange={(e) =>
+                onPatch({
+                  textCase: e.target.value as LabelElement['textCase'],
+                })
+              }
+            >
+              <option value="none">Original case</option>
+              <option value="upper">UPPERCASE</option>
+              <option value="lower">lowercase</option>
+              <option value="title">Title Case</option>
+            </select>
+          </label>
+          {colorPicker}
         </div>
-      </div>
-      <div className="studio-numeric-row">
-        <CompactNumber
-          label="Line height"
-          icon={<ArrowDownUp size={16} />}
-          value={element.lineHeight}
-          min={0.5}
-          max={4}
-          onChange={(lineHeight) => onPatch({ lineHeight })}
-        />
-        <CompactNumber
-          label="Letter spacing (pt)"
-          icon={<WholeWord size={16} />}
-          unit="pt"
-          value={element.letterSpacing}
-          min={-2}
-          max={20}
-          onChange={(letterSpacing) => onPatch({ letterSpacing })}
-        />
+        <div className="studio-tool-row">
+          <div
+            className="studio-tool-group"
+            role="group"
+            aria-label="Horizontal alignment"
+          >
+            {(
+              [
+                ['left', 'Align left', AlignLeft],
+                ['center', 'Align center', AlignCenter],
+                ['right', 'Align right', AlignRight],
+              ] as const
+            ).map(([align, label, Icon]) => (
+              <StudioToolButton
+                key={align}
+                label={label}
+                active={isText && element.align === align}
+                onClick={() => onPatch({ align })}
+              >
+                <Icon size={16} />
+              </StudioToolButton>
+            ))}
+          </div>
+          <div
+            className="studio-tool-group"
+            role="group"
+            aria-label="Vertical alignment"
+          >
+            {(
+              [
+                ['top', 'Align top', AlignVerticalJustifyStart],
+                ['middle', 'Align middle', AlignVerticalJustifyCenter],
+                ['bottom', 'Align bottom', AlignVerticalJustifyEnd],
+              ] as const
+            ).map(([vertical, label, Icon]) => (
+              <StudioToolButton
+                key={vertical}
+                label={label}
+                active={isText && element.vertical === vertical}
+                onClick={() => onPatch({ vertical })}
+              >
+                <Icon size={16} />
+              </StudioToolButton>
+            ))}
+          </div>
+        </div>
+        <div className="studio-numeric-row">
+          <CompactNumber
+            label="Line height"
+            icon={<ArrowDownUp size={16} />}
+            value={element.lineHeight}
+            min={0.5}
+            max={4}
+            onChange={(lineHeight) => onPatch({ lineHeight })}
+          />
+          <CompactNumber
+            label="Letter spacing (pt)"
+            icon={<WholeWord size={16} />}
+            unit="pt"
+            value={element.letterSpacing}
+            min={-2}
+            max={20}
+            onChange={(letterSpacing) => onPatch({ letterSpacing })}
+          />
+        </div>
       </div>
     </fieldset>
   )
@@ -425,14 +452,9 @@ export function LabelGeometryToolbar({
                   max={360}
                   onChange={(angle) => onPatch(setElementAngle(element, angle))}
                 />
-                <CompactNumber
-                  label="Opacity"
-                  shortLabel="Opacity"
-                  unit="%"
-                  value={Number((element.opacity * 100).toPrecision(12))}
-                  max={100}
-                  onChange={(percent) => onPatch({ opacity: percent / 100 })}
-                />
+                {element.type === 'text' && (
+                  <LabelOpacityControl element={element} onPatch={onPatch} />
+                )}
               </div>
             </fieldset>
           </details>

@@ -838,6 +838,10 @@ it('transfers usable remnants without double-counting, preserves pieces and reje
       .filter((i: Item) => ['remnant-remnant-half', 'piece-two'].includes(i.id))
       .map((i: Item) => i.quantity),
   ).toEqual([0.5, 0.5])
+  expect((await call('adjust', 'ingredients', {
+    id: 'piece-two', operationId: 'fabric-waste', quantity: '1/4', unit: 'yd', type: 'waste', reason: 'Damaged edge',
+  })).error).toMatch(/reduces stock/)
+  expect(find((await ok()).ingredients, 'piece-two').quantity).toBe(0.5)
   w = await ok('adjust', 'ingredients', {
     id: 'piece-two',
     operationId: 'fabric-waste',

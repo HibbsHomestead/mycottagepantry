@@ -15,7 +15,7 @@
   margin: 0;
 }
 .event-filters {
-  align-items: end;
+  align-items: center;
   justify-content: start;
 }
 .event-field {
@@ -109,12 +109,6 @@
   font-size: 1.25rem;
   margin-bottom: 0.8rem;
 }
-.event-tabs {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin: 1.2rem 0;
-}
 .event-actions {
   margin: 0 0 1.2rem;
 }
@@ -176,7 +170,7 @@
   body:has(.event-dialog) #root,
   body:has(.event-dialog) [data-slot='dialog-overlay'],
   .event-dialog .event-actions,
-  .event-dialog .event-tabs,
+  .event-dialog [role='tablist'],
   .event-dialog .event-assignment,
   .event-dialog button,
   .event-dialog [data-slot='dialog-close'] {
@@ -245,11 +239,6 @@
   padding-left: 1.4rem;
 }
 
-.event-tabs .btn[aria-current='page'] {
-  background: var(--primary);
-  color: var(--primary-ink);
-  border-color: var(--primary);
-}
 
 @media print {
   .event-dialog [data-slot='dialog-header'] {
@@ -257,18 +246,6 @@
     top: auto !important;
     color: #222 !important;
     background: white !important;
-  }
-}
-@media (max-width: 650px) {
-  .event-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    max-width: 100%;
-    padding-bottom: 0.5rem;
-  }
-  .event-tabs .btn {
-    flex: 0 0 auto;
-    white-space: nowrap;
   }
 }
 

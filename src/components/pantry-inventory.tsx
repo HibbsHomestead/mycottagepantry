@@ -1,6 +1,7 @@
 import { SummaryCards } from './summary-cards'
 import { ItemRecordActions } from './item-record-actions'
-import { CatalogViewToggle } from './catalog-controls'
+import { CatalogSearch, CatalogViewToggle } from './catalog-controls'
+import { WorkspaceTabs } from './workspace-tabs'
 import { inventoryQuantity } from '@/lib/inventory-quantity'
 import { SectionCategoryTools } from './section-categories'
 import { assignedCategoryId } from '@/lib/section-categories'
@@ -21,7 +22,6 @@ import {
   Clock3,
   MoreHorizontal,
   Plus,
-  Search,
   SlidersHorizontal,
   ArrowRight,
 } from 'lucide-react'
@@ -239,33 +239,13 @@ export function PantryInventory({
   }
   return (
     <div className="pantry-v2">
-      <div className="inventory-filter-actions">
-        <div className="inventory-tabs" aria-label="Pantry views">
-          {(typeFilter === undefined
+      <WorkspaceTabs label="Pantry views"
+        value={filter === typeFilter ? 'All items' : filter}
+        onChange={(value) => setFilter(value === 'All items' && typeFilter ? typeFilter : value)}
+        tabs={(typeFilter === undefined
             ? tabs
             : ['All items', 'Low stock', 'Needs review', 'Expiring soon']
-          ).map((t) => (
-            <button
-              key={t}
-              aria-pressed={
-                filter === t || (t === 'All items' && filter === typeFilter)
-              }
-              className={
-                filter === t || (t === 'All items' && filter === typeFilter)
-                  ? 'active'
-                  : ''
-              }
-              onClick={() =>
-                setFilter(t === 'All items' && typeFilter ? typeFilter : t)
-              }
-            >
-              {t}
-              {t === 'Needs review' && ` (${needsReview.length})`}
-              {t === 'Low stock' && low.length > 0 && <span>{low.length}</span>}
-            </button>
-          ))}
-        </div>
-      </div>
+          ).map((value) => ({ value, label: value, count: value === 'Needs review' ? needsReview.length : value === 'Low stock' && low.length ? low.length : undefined }))}>
       <div className="toolbar catalog-toolbar">
         <CatalogViewToggle
           label="Pantry display"
@@ -275,15 +255,11 @@ export function PantryInventory({
             onView?.(next)
           }}
         />
-        <label className="search-field">
-          <Search size={18} />
-          <span className="sr-only">Search pantry</span>
-          <input
+        <CatalogSearch label="Search pantry"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search your pantry…"
-          />
-        </label>
+        />
         <div className="inventory-order-controls">
           {workspace && onCategorySettings && (
             <SectionCategoryTools
@@ -297,7 +273,6 @@ export function PantryInventory({
             />
           )}
           <label className="pantry-sort">
-            Sort by
             <select
               aria-label="Sort by"
               value={sort.key}
@@ -769,6 +744,7 @@ export function PantryInventory({
           )}
         </section>
       )}
+      </WorkspaceTabs>
     </div>
   )
 }

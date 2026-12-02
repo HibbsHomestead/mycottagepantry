@@ -190,6 +190,7 @@ test('previews and prints the same product in one app tab, retaining context aft
   await expect(page.getByLabel('Label name', { exact: true })).toHaveValue(
     doc.name,
   )
+  await page.getByRole('button', { name: 'Change label source' }).click()
   await expect(
     page.getByRole('combobox', { name: 'Product', exact: true }).first(),
   ).toHaveValue(product.id)
