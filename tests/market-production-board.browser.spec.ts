@@ -9,7 +9,7 @@ import {
   workspaceFixtureUrl,
 } from './workspace-fixture'
 
-const screenshots = process.env.PRODUCTION_SCREENSHOTS || 'docs/reviews/market-production-board'
+const screenshots = process.env.PRODUCTION_SCREENSHOTS || 'test-results/market-production-board'
 
 for (const width of [1440, 390]) {
   test.describe(`${width}px production board`, () => {
@@ -167,11 +167,11 @@ for (const width of [1440, 390]) {
         .getByLabel('Production type')
         .selectOption('Stock replenishment')
       await expect(
-        board.getByRole('button', { name: 'Freezer replenishment' }),
+        board.getByRole('heading', { name: 'Freezer replenishment' }),
       ).toBeVisible()
       await board.getByLabel('Production type').selectOption('Customer order')
       await expect(
-        board.getByText('Order: Sample customer order'),
+        board.locator('.production-board-card > p').filter({ hasText: 'Order: Sample customer order' }),
       ).toBeVisible()
       await board.getByLabel('Production type').selectOption('')
       await board
@@ -238,7 +238,7 @@ for (const width of [1440, 390]) {
           .getByRole('button', { name: 'Close', exact: true })
           .click()
         await expect(
-          board.getByRole('button', { name: 'Spinach loaves for market' }),
+          board.getByRole('heading', { name: 'Spinach loaves for market' }),
         ).toBeVisible()
         expect(mutations).toBe(0)
       }
@@ -249,7 +249,7 @@ for (const width of [1440, 390]) {
             .getByRole('button', { name: /^In Progress/ })
             .click()
         const card = board.getByRole('article').filter({
-          has: page.getByRole('button', { name: basket.name, exact: true }),
+          has: page.getByRole('heading', { name: basket.name, exact: true }),
         })
         if (width === 390 && !mutations) {
           await board
@@ -260,6 +260,7 @@ for (const width of [1440, 390]) {
             animations: 'disabled',
           })
         }
+        await card.locator('.production-card-details > summary').click()
         await card
           .getByText(`Basket checklist · ${basket.name}`, { exact: true })
           .click()
@@ -300,7 +301,7 @@ for (const width of [1440, 390]) {
       await check().click()
       await expect(check()).toBeChecked()
       await expect(
-        card.getByRole('button', { name: 'Make contents' }),
+        card.getByRole('button', { name: 'Open run to review output and contents' }),
       ).toBeVisible()
       if (width === 390) {
         await card.screenshot({
@@ -312,7 +313,7 @@ for (const width of [1440, 390]) {
           .getByText(`Basket checklist · ${basket.name}`, { exact: true })
           .click()
         await card
-          .locator('.production-board-warning > summary')
+          .locator('.production-board-warning > summary').first()
           .click()
         await card.screenshot({
           path: `${screenshots}/basket-shortage.png`,

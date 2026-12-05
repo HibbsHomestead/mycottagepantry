@@ -13,6 +13,7 @@ import { marketOutput } from './production-destinations'
 import { planStockPrep, prepReviewKey } from './stock-prep'
 import { mixedPackFixture } from '../test/fixtures/mixed-pack'
 import { basketProduction } from './basket-production'
+import { productionBoardBlockers, productionStage } from '../components/production-board'
 import { emptyGrocerySources, generateGroceryList } from './grocery-list'
 const session = vi.hoisted(() => ({
   client: null as null | {
@@ -1767,6 +1768,7 @@ it('plans basket contents atomically, allows zero finished stock, and posts part
   }
   let workspace = await ok('productionSave', 'batches', parent)
   const saved = () => find(workspace.batches, parent.id)
+  expect(productionStage(saved(), workspace)).toBe('Planned')
   const child = () => workspace.batches.find((run: Item) => run.lines?.some((line: Item) => line.basketAssignments?.some((assignment: Item) => assignment.runId === parent.id)))!
   const firstChild = child()
   expect(firstChild).toMatchObject({ eventId, status: 'draft', quantity: 4 })
@@ -1787,6 +1789,8 @@ it('plans basket contents atomically, allows zero finished stock, and posts part
   workspace = await ok('productionSave', 'batches', { ...saved(), status: 'scheduled', expectedRevision: saved().revision })
   expect(find(workspace.products, 'basket-test-roll').quantity).toBe(0)
   const missing = basketChecklist(saved().lines[0], workspace, 'picked')[0]
+  expect(productionStage(saved(), workspace)).toBe('In Progress')
+  expect(productionBoardBlockers(saved(), workspace)).toEqual(expect.arrayContaining([expect.stringMatching(/3 more packages needed/)]))
   expect((await call('productionChecklist', 'batches', { id: parent.id, lineId: saved().lines[0].id, expectedRevision: saved().revision, stage: 'picked', key: missing.key, signature: missing.signature, checked: true })).error).toMatch(/3 packages still needed/)
   workspace = await ok('productionSave', 'batches', { ...child(), status: 'scheduled', expectedRevision: child().revision })
   workspace = await ok('productionRecordActuals', 'batches', { id: child().id, expectedRevision: child().revision, lines: [{ id: child().lines[0].id, output: 2, waste: 1, wasteReason: 'Fixture reject' }] })
@@ -1796,9 +1800,14 @@ it('plans basket contents atomically, allows zero finished stock, and posts part
   expect(find(workspace.products, 'basket-test-roll').quantity).toBe(2)
   expect(marketOutput(child(), child().lines[0], eventId, workspace)).toEqual({ planned: 4, completed: 2, forBaskets: 3 })
   expect((await call('productionSave', 'batches', { id: 'fixture-excess-content', eventId, status: 'draft', lines: [{ id: 'fixture-excess-line', productId: 'basket-test-roll', quantity: 2, mapping, basketAssignments: [{ runId: parent.id, quantity: 2 }] }] })).error).toMatch(/exceed unmet basket demand/)
+  workspace = await ok('productionRecordActuals', 'batches', { id: parent.id, expectedRevision: saved().revision, lines: [{ id: saved().lines[0].id, output: 4 }] })
+  expect(saved().lines[0]).toMatchObject({ quantity: 3, output: 4 })
+  expect(productionStage(saved(), workspace)).toBe('In Progress')
+  expect(productionBoardBlockers(saved(), workspace)).toEqual(expect.arrayContaining([expect.stringMatching(/2 more packages needed/)]))
   workspace = await ok('productionRecordActuals', 'batches', { id: parent.id, expectedRevision: saved().revision, lines: [{ id: saved().lines[0].id, output: 1 }] })
   await mark('picked')
   await mark('packed')
+  expect(productionStage(saved(), workspace)).toBe('Ready to Finalize')
   const raw = find(workspace.ingredients, 'basket-test-flour').quantity
   const bags = find(workspace.ingredients, 'bag').quantity
   const boxes = find(workspace.ingredients, 'box').quantity
@@ -1812,6 +1821,7 @@ it('plans basket contents atomically, allows zero finished stock, and posts part
   expect(find(workspace.ingredients, 'bag').quantity).toBe(bags)
   expect(find(workspace.ingredients, 'box').quantity).toBe(boxes - 1)
   expect(saved().historicalCost).toBeCloseTo(rollCost + 4 + 1 + 1)
+  expect(productionStage(saved(), workspace)).toBe('Completed')
   expect((await ok('productionComplete', 'batches', post)).ledger).toEqual(workspace.ledger)
   expect((await ok()).batches).toEqual(workspace.batches)
 

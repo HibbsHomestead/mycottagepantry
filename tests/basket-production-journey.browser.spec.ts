@@ -8,7 +8,7 @@ import {
   workspaceFixtureUrl,
 } from './workspace-fixture'
 
-const directory = 'docs/reviews/basket-production-journey'
+const directory = 'test-results/basket-production-journey'
 
 for (const phone of [false, true]) {
   test.describe(phone ? 'phone' : 'desktop', () => {
@@ -132,7 +132,7 @@ for (const phone of [false, true]) {
       await contents.getByText(/Spinach Parmesan loaf ·/).click()
       await contents.getByLabel('Round up to whole recipe batches').check()
       await expect(
-        contents.getByText(/3 packages · 2 for this basket · 1 extra/),
+        contents.getByText(/3 packages · 2 for this plan · 1 extra/),
       ).toBeVisible()
       await contents.getByText(/Apple tea tins ·/).click()
       await contents.getByLabel('Packages to use from stock').last().fill('2')
@@ -144,6 +144,8 @@ for (const phone of [false, true]) {
         dialog.getByRole('heading', { name: 'Start the saved plan' }),
       ).toBeVisible()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      const details = board.getByLabel('Run details: Orchard Breakfast Basket')
+      await details.click()
       await expect(
         board.getByRole('button', { name: 'Review & start basket' }),
       ).toBeVisible()
@@ -153,6 +155,7 @@ for (const phone of [false, true]) {
         'event:fixture-market',
       )
       await board.getByRole('button', { name: 'Board', exact: true }).click()
+      if (!(await board.getByRole('button', { name: 'Review & start basket' }).isVisible())) await details.click()
       await board.getByRole('button', { name: 'Review & start basket' }).click()
       const checklist = dialog.locator('.basket-board-checklist')
       await checklist.locator('summary').click()
@@ -243,13 +246,9 @@ for (const phone of [false, true]) {
       )
       await page.reload()
       await board.getByRole('button', { name: /^Completed/ }).click()
-      await expect(board.getByText('Contents ready: 2 of 2')).toBeVisible()
+      await expect(board.getByText('Contents 2 of 2 · Packed 2 of 2')).toBeVisible()
       if (!phone) {
         await screenshot('05-board-100')
-        await page.evaluate(() => {
-          document.body.style.zoom = '0.8'
-        })
-        await screenshot('06-board-80')
       }
       expect(
         await page.evaluate(

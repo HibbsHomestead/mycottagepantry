@@ -77,7 +77,7 @@ it('resolves product photo, consolidated graphic, and business logo per selected
   label.elements = [{ ...newElement('text'), binding: 'business.logo' }]
   expect(() => validateLabelDocument(label)).toThrow('image fields')
 })
-it('rejects artwork, products, and brand kits outside the oven', () => {
+it('rejects artwork and products outside the oven', () => {
   const w = fixture()
   expect(() =>
     labelArtworkAssignment(w, {
@@ -93,13 +93,6 @@ it('rejects artwork, products, and brand kits outside the oven', () => {
       productId: 'foreign',
     }),
   ).toThrow('this oven')
-  expect(() =>
-    labelArtworkAssignment(w, {
-      target: 'businessLogo',
-      assetId: 'logo',
-      brandId: 'foreign',
-    }),
-  ).toThrow('this oven')
   expect(
     labelArtworkAssignment(w, {
       target: 'productIcon',
@@ -107,12 +100,6 @@ it('rejects artwork, products, and brand kits outside the oven', () => {
       productId: 'bread',
     })[0].record.graphicAssetId,
   ).toBe('wheat')
-  expect(
-    labelArtworkAssignment(w, {
-      target: 'businessLogo',
-      assetId: 'secondary',
-    })[0].record.logoAssetId,
-  ).toBe('secondary')
 })
 it('embeds the exact linked artwork from the print data snapshot', async () => {
   const w = fixture(),

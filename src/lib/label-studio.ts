@@ -530,6 +530,7 @@ export function resolveLabelData(
   brand?: Item,
   designMerge?: LabelDocument['ingredientMerge'],
   standardOutput?: StandardIngredientOutput,
+  documentId?: string,
 ): LabelData {
   const business = {
       ...w.settings[0],
@@ -625,7 +626,10 @@ export function resolveLabelData(
     (product?.labelArtworkVersion === 2 ? '' : product?.iconAssetId || '')
   values['product.icon'] = values['product.graphic']
   values['business.logo'] =
-    brand?.primaryLogoAssetId || business.logoAssetId || ''
+    brand?.primaryLogoAssetId ||
+    ((documentId && Object.hasOwn(w.settings[0]?.savedLabelBusinessLogos || {}, documentId)
+      ? w.settings[0].savedLabelBusinessLogos[documentId]
+      : w.settings[0]?.logoAssetId) || '')
   values['business.secondaryLogo'] = brand?.secondaryLogoAssetId || ''
   values['business.mark'] = brand?.markAssetId || ''
   values['product.price'] = product ? money(product.price || 0) : ''
@@ -1698,35 +1702,14 @@ export function labelArtworkAssignment(
     assetId?: string
     target?: string
     productId?: string
-    brandId?: string
   },
-): { table: 'settings' | 'products' | 'brand_kits'; record: Item }[] {
+): { table: 'products'; record: Item }[] {
   const asset =
     w.graphic_assets?.find((a) => a.id === data.assetId) ||
     (['productGraphic', 'productIcon'].includes(data.target || '')
       ? libraryArtwork(data.assetId || '')
       : undefined)
   if (!asset) throw new Error('Choose artwork from this oven.')
-  if (data.target === 'businessLogo') {
-    const records: {
-      table: 'settings' | 'products' | 'brand_kits'
-      record: Item
-    }[] = [
-      {
-        table: 'settings',
-        record: { ...w.settings[0], logoAssetId: asset.id },
-      },
-    ]
-    if (data.brandId) {
-      const kit = w.brand_kits?.find((b) => b.id === data.brandId)
-      if (!kit) throw new Error('Choose a brand kit from this oven.')
-      records.push({
-        table: 'brand_kits',
-        record: { ...kit, primaryLogoAssetId: asset.id },
-      })
-    }
-    return records
-  }
   const fields: Record<string, string> = {
     productPhoto: 'imageAssetId',
     productGraphic: 'graphicAssetId',

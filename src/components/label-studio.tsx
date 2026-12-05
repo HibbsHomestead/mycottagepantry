@@ -16,6 +16,8 @@ import {
   LabelSideNavigation,
 } from './label-set-controls'
 import { LabelCanvas } from './label-canvas'
+import { BusinessLogoCard } from './business-logo'
+import { businessLogoAsset } from '@/lib/business-logo'
 import { withLibraryArtwork } from '@/lib/artwork-library'
 import { LabelPrinterSettings } from './label-printer-settings'
 import { RollArtworkPreview } from './label-print-media'
@@ -407,7 +409,8 @@ export function LabelStudio({
   const availableFonts = [...fontCatalog, ...customFonts]
   const assets = withLibraryArtwork(w.graphic_assets),
     brand = (w.brand_kits || []).find((b) => b.id === brandId),
-    data = resolveLabelData(w, source, brand, doc?.ingredientMerge),
+    data = resolveLabelData(w, source, brand, doc?.ingredientMerge, undefined, doc?.id),
+    defaultBusinessLogo = businessLogoAsset(w),
     checkItems = doc ? checkLabelSet(doc, data, assets, customFonts) : [],
     issues = checkItems.map((i) => i.message),
     element = editorDoc?.elements.find((e) => e.id === selected),
@@ -1262,22 +1265,20 @@ export function LabelStudio({
   async function linkArtwork(
     assetId: string,
     target = imageTarget,
-    logoBrandId?: string,
   ) {
     if (target === 'library') return
     await request('labelImageAssignment', {
       assetId,
       target,
       productId: imageProductId,
-      brandId: logoBrandId,
     })
-    setStatus('Artwork linked. Labels using this field update automatically.')
+    setStatus(target === 'businessLogo' ? 'Business logo saved. Saved labels keep their artwork.' : 'Artwork linked. Labels using this field update automatically.')
   }
   async function upload(
     file: File,
     target = imageTarget,
-    logoBrandId?: string,
   ) {
+    if (target === 'businessLogo' && !window.confirm('Use this as the business logo? Saved labels keep their artwork, but drafts with linked logos may change.')) return
     setBusy(true)
     setError('')
     try {
@@ -1289,17 +1290,24 @@ export function LabelStudio({
       f.set('category', target === 'businessLogo' ? 'logo' : uploadCategory)
       f.set('collection', collection)
       f.set('tags', uploadCategory)
-      const response = await fetch('/api/workspace?upload=1', {
+      if (target === 'businessLogo') {
+        f.set('expectedAssetId', w.settings[0].logoAssetId || '')
+        f.set('fit', 'contain')
+      }
+      const response = await fetch('/api/workspace?upload=1' + (target === 'businessLogo' ? '&businessLogo=1' : ''), {
           method: 'POST',
           body: f,
+          headers: w.settings[0].labelEditorScope ? { 'X-Workspace-Editor-Scope': w.settings[0].labelEditorScope } : {},
         }),
         result = await response.json()
       if (!response.ok) throw new Error(result.error)
       onWorkspace(result.workspace)
+      if (target === 'businessLogo') {
+        setStatus('Business logo saved. Saved labels keep their artwork.')
+        return
+      }
       setStatus('Graphic uploaded')
-      if (target === 'businessLogo')
-        setBrandDraft((b) => ({ ...b, primaryLogoAssetId: result.asset.id }))
-      await linkArtwork(result.asset.id, target, logoBrandId)
+      await linkArtwork(result.asset.id, target)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -2078,6 +2086,8 @@ export function LabelStudio({
                     linkedSource,
                     w.brand_kits?.find((b) => b.id === t.brandId),
                     t.ingredientMerge,
+                    undefined,
+                    t.id,
                   )
                   const product = w.products.find(
                     (p) => p.id === sourceProductId(linkedSource),
@@ -2717,21 +2727,26 @@ export function LabelStudio({
                           ))}
                         </select>
                       </Control>
-                      {brand?.primaryLogoAssetId && (
+                      {defaultBusinessLogo && (
                         <button
                           className="btn secondary"
                           onClick={() =>
                             add({
                               ...newElement('image'),
-                              binding: 'business.logo',
+                              assetId: defaultBusinessLogo.id,
                               condition: 'nonempty',
                               width: 70,
                               height: 70,
                             })
                           }
                         >
-                          Add brand logo
+                          Add business logo
                         </button>
+                      )}
+                      {brand?.primaryLogoAssetId && brand.primaryLogoAssetId !== defaultBusinessLogo?.id && (
+                        <button className="btn secondary" onClick={() => add({
+                          ...newElement('image'), assetId: brand.primaryLogoAssetId, width: 70, height: 70,
+                        })}>Add kit logo override</button>
                       )}
                       {brand && (
                         <button
@@ -4185,6 +4200,7 @@ export function LabelStudio({
                           className="btn secondary"
                           disabled={!canEdit || busy}
                           onClick={() => {
+                            if (imageTarget === 'businessLogo' && !window.confirm('Use this as the business logo? Saved labels keep their artwork, but drafts with linked logos may change.')) return
                             setBusy(true)
                             linkArtwork(a.id)
                               .catch((e) => setError(e.message))
@@ -4255,6 +4271,7 @@ export function LabelStudio({
               <section className="panel studio-brand-form">
                 <h2>Make it unmistakably yours.</h2>
                 <p>Save multiple palettes for different product lines.</p>
+                <BusinessLogoCard workspace={w} canEdit={canEdit} onWorkspace={onWorkspace} />
                 <Control label="Saved brand kits">
                   <select
                     value={brandDraft.id}
@@ -4364,24 +4381,6 @@ export function LabelStudio({
                     />
                   </Control>
                 ))}
-                <label className="btn secondary">
-                  <Upload size={17} />
-                  Upload business logo
-                  <input
-                    type="file"
-                    className="sr-only"
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={busy || !canEdit}
-                    onChange={(e) => {
-                      if (e.target.files?.[0])
-                        void upload(
-                          e.target.files[0],
-                          'businessLogo',
-                          brandDraft.id || undefined,
-                        )
-                    }}
-                  />
-                </label>
                 {[
                   'primaryLogoAssetId',
                   'secondaryLogoAssetId',
@@ -4389,7 +4388,7 @@ export function LabelStudio({
                 ].map((key) => (
                   <Control
                     key={key}
-                    label={key
+                    label={key === 'primaryLogoAssetId' ? 'Label-only logo override' : key
                       .replace('AssetId', '')
                       .replace(/([A-Z])/g, ' $1')}
                   >

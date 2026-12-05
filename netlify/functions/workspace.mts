@@ -7,6 +7,8 @@ import { handleBakingConverter } from '../lib/baking-converter-handler'
 import { supportedPrepYieldUnit } from '../../src/lib/prep-yield'
 import { handleItemDeletion } from '../lib/item-deletion-handler'
 import { deliverGraphic } from '../lib/graphic-delivery'
+import { normalizeBusinessLogo } from '../lib/business-logo-image'
+import { businessLogoMaxBytes, businessLogoPatch, businessLogoTypes } from '../../src/lib/business-logo'
 import { handleEvent } from '../lib/events-handler'
 import { handleBooth } from '../lib/booth-handler'
 import { eventTables, validateAllocations } from '../../src/lib/events'
@@ -837,7 +839,7 @@ export default async (req: Request, context: Context) => {
         request: req,
         org,
         asset,
-        store: getStore('label-graphics'),
+        store: getStore({ name: 'label-graphics', consistency: asset.category === 'logo' ? 'strong' : 'eventual' }),
       })
     }
     const state: Workspace = {}
@@ -1257,8 +1259,9 @@ export default async (req: Request, context: Context) => {
     await client.query('SELECT id FROM businesses WHERE id=$1 FOR UPDATE', [
       org,
     ])
-    let metadataOnly = false
-    let labelOnlyMutation = false
+    const logoUpload = req.method === 'POST' && requestUrl.searchParams.has('upload') && requestUrl.searchParams.has('businessLogo')
+    let metadataOnly = logoUpload
+    let labelOnlyMutation = logoUpload
     const labelWorkspaceStarted = performance.now()
     // A personal navigation preference never enters stock, costing or finance workflows.
     if (
@@ -1268,11 +1271,13 @@ export default async (req: Request, context: Context) => {
       )
     ) {
       const body = await req.clone().json()
+      const logoMutation = body?.action === 'businessLogo' ||
+        (body?.action === 'labelImageAssignment' && body.data?.target === 'businessLogo')
       labelOnlyMutation =
-        body?.action === 'labelAssortment' ||
+        logoMutation || body?.action === 'labelAssortment' ||
         (body?.action === 'labelPrint' && body.data?.compact === true)
       metadataOnly =
-        requestUrl.searchParams.has('deleteMockup') ||
+        logoMutation || requestUrl.searchParams.has('deleteMockup') ||
         requestUrl.searchParams.has('labelPdf') ||
         requestUrl.searchParams.has('productImport') ||
         ([
@@ -2196,6 +2201,27 @@ export default async (req: Request, context: Context) => {
         headers: { 'Cache-Control': 'private, no-store' },
       })
     }
+    async function saveBusinessLogo(assetId: string, alt: unknown, fit: unknown) {
+      if (!['Owner', 'Manager'].includes(role))
+        throw new Error('Only an Owner or Manager can change the business logo.')
+      if (assetId && !state.graphic_assets.some((asset) => asset.id === assetId && businessLogoTypes.includes(asset.fileType) && !asset.mockup))
+        throw new Error('Choose a PNG, JPG, or WebP logo from this oven.')
+      const settings = state.settings[0]
+      const patch = businessLogoPatch(settings, state.label_templates, { assetId, alt, fit })
+      await client.query(
+        'UPDATE settings SET data=data || $3::jsonb,updated_at=now() WHERE business_id=$1 AND id=$2',
+        [org, settings.id, JSON.stringify(patch)],
+      )
+      Object.assign(settings, patch)
+    }
+    async function businessLogoResponse(asset?: Item) {
+      rollup(state)
+      await client.query('COMMIT')
+      return Response.json(
+        { workspace: workspaceForDevice(state), asset, role, demo: !!sandbox },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
     if (req.method === 'POST' && requestUrl.searchParams.has('deleteMockup')) {
       const input = await req.json()
       const { product, asset, primary } = prepareMockupDeletion(input, state, role, requestUrl, moduleAccess)
@@ -2272,9 +2298,15 @@ export default async (req: Request, context: Context) => {
         form.set('tags', 'Imported with user approval; source: ' + image.url)
       } else form = await req.formData()
       const file = form.get('file')
-      if (!(file instanceof File) || file.size > 5000000 || !file.size)
-        throw new Error('Choose a PNG, JPEG, or WebP image smaller than 5 MB.')
-      const bytes = new Uint8Array(await file.arrayBuffer()),
+      if (!(file instanceof File) || file.size > businessLogoMaxBytes || !file.size)
+        throw new Error('Choose a PNG, JPEG, or WebP image up to 5 MB.')
+      const original = new Uint8Array(await file.arrayBuffer()),
+        isLogo = logoUpload || form.get('category') === 'logo'
+      if (logoUpload && form.get('expectedAssetId') !== (state.settings[0].logoAssetId || ''))
+        throw new Error('The business logo changed. Refresh before replacing it.')
+      if (isLogo && (form.has('mockup') || form.has('dropboxImport') || requestUrl.searchParams.has('productImage')))
+        throw new Error('Upload the logo as a standalone image.')
+      const bytes = isLogo ? await normalizeBusinessLogo(original, file.type) : original,
         size = imageSize(bytes)
       const mime: Record<string, string> = {
         png: 'image/png',
@@ -2296,7 +2328,7 @@ export default async (req: Request, context: Context) => {
         : null
       // Apply the smaller Dropbox copy boundary before any full image decode.
       const importedCopy = imported ? await validateDropboxCopy(bytes) : null
-      if (!importedCopy)
+      if (!importedCopy && !isLogo)
         await sharp(bytes, { limitInputPixels: 40000000 }).stats()
       const metadata = await sharp(bytes).metadata()
       const rotated = [5, 6, 7, 8].includes(metadata.orientation || 0)
@@ -2355,12 +2387,12 @@ export default async (req: Request, context: Context) => {
           ...(sourceMetadata
             ? { sourceMetadata, productId: imported.productId }
             : {}),
-          name: file.name.slice(0, 100),
+          name: isLogo ? `Business logo.${size.type}` : file.name.slice(0, 100),
           fileType: mime[size.type],
           widthPx: rotated ? size.height : size.width,
           heightPx: rotated ? size.width : size.height,
           transparentBackground: !!metadata.hasAlpha,
-          category: String(form.get('category') || 'illustration').slice(0, 50),
+          category: isLogo ? 'logo' : String(form.get('category') || 'illustration').slice(0, 50),
           collection: String(form.get('collection') || 'My graphics').slice(
             0,
             60,
@@ -2397,15 +2429,18 @@ export default async (req: Request, context: Context) => {
         }
       }
       await save('graphic_assets', asset)
+      state.graphic_assets.push(asset)
+      if (logoUpload) await saveBusinessLogo(id, form.get('alt') ?? '', form.get('fit'))
+      const store = getStore('label-graphics')
       try {
-        await getStore('label-graphics').set(`${org}/${id}`, bytes.buffer)
+        if (isLogo) await store.set(`${org}/logo-sources/${id}`, original.buffer)
+        await store.set(`${org}/${id}`, bytes.buffer)
       } catch {
-        await getStore('label-graphics')
-          .delete(`${org}/${id}`)
-          .catch(() => {})
+        await store.delete(`${org}/${id}`).catch(() => {})
+        if (isLogo) await store.delete(`${org}/logo-sources/${id}`).catch(() => {})
         throw new Error('Artwork could not be saved. Try again.')
       }
-      state.graphic_assets.push(asset)
+      if (logoUpload) return await businessLogoResponse(asset)
       await client.query('COMMIT')
       return Response.json(
         { workspace: workspaceForDevice(state), asset, role, demo: !!sandbox },
@@ -2578,6 +2613,7 @@ export default async (req: Request, context: Context) => {
           state.brand_kits.find((b) => b.id === data.brandId),
           masterDocument.ingredientMerge,
           validateStandardIngredientOutput(data.standardIngredientOutput),
+          masterDocument.id,
         ),
         copies = number(data.copies, 'Label copies', 1),
         layout = { ...(data.layout || defaultSheet) }
@@ -3929,6 +3965,18 @@ export default async (req: Request, context: Context) => {
         if (plan.journal) await save('journals', plan.journal)
         if (plan.writes.length || plan.journal)
           await audit(plan.description, plan.writes[0]?.record.name || '')
+      } else if (action === 'businessLogo') {
+        const currentId = state.settings[0].logoAssetId || ''
+        if (table !== 'settings' || data?.expectedAssetId !== currentId || typeof data.assetId !== 'string')
+          throw new Error('The business logo changed. Refresh before editing it.')
+        await saveBusinessLogo(data.assetId, data.alt, data.fit)
+        return await businessLogoResponse()
+      } else if (action === 'labelImageAssignment' && data.target === 'businessLogo') {
+        if (typeof data.assetId !== 'string' || !data.assetId)
+          throw new Error('Choose a logo from this oven.')
+        await saveBusinessLogo(data.assetId, '', 'contain')
+        await audit('Business logo selected', 'Graphics Library')
+        return await businessLogoResponse()
       } else if (action === 'labelImageAssignment') {
         for (const assignment of labelArtworkAssignment(state, data))
           await save(assignment.table, assignment.record)
@@ -4467,7 +4515,7 @@ export default async (req: Request, context: Context) => {
         )
         const sourceStarted = performance.now()
         const brand = state.brand_kits.find((b) => b.id === data.brandId),
-          snapshot = resolveLabelData(state, source, brand, document.ingredientMerge, validateStandardIngredientOutput(data.standardIngredientOutput))
+          snapshot = resolveLabelData(state, source, brand, document.ingredientMerge, validateStandardIngredientOutput(data.standardIngredientOutput), document.id)
         const fitStarted = performance.now()
         const sides = selectedRun?.sequence || ['front'] as const
         validateLabelRunContent(document, snapshot, [...sides])
@@ -4933,11 +4981,8 @@ export default async (req: Request, context: Context) => {
         }
         if (table === 'settings') {
           item.defaultPriceTaxMode = state.settings[0]?.defaultPriceTaxMode
-          if (
-            item.logoAssetId &&
-            !state.graphic_assets.some((a) => a.id === item.logoAssetId)
-          )
-            throw new Error('Choose a business logo from this oven.')
+          for (const key of ['logoAssetId', 'logoAlt', 'logoFit', 'savedLabelBusinessLogos'])
+            item[key] = state.settings[0]?.[key]
           item.labelFontPreferences =
             state.settings[0]?.labelFontPreferences || {}
           for (const key of [
