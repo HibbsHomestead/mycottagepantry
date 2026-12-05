@@ -1,87 +1,41 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { WorkspaceDashboard } from './workspace-dashboard'
 import { demoData } from '@/lib/demo'
 
-afterEach(() => vi.unstubAllGlobals())
-it('opens existing quick actions and shows source definitions without posting records', async () => {
-  const user = userEvent.setup(),
-    open = vi.fn(),
-    go = vi.fn()
-  render(
-    <WorkspaceDashboard workspace={demoData()} open={open} go={go} canWrite />,
-  )
-  await user.click(screen.getByRole('button', { name: 'Add Item' }))
-  expect(open).toHaveBeenCalledWith('ingredient')
-  await user.click(screen.getByRole('button', { name: 'Add product' }))
-  expect(open).toHaveBeenCalledWith('product')
-  await user.click(screen.getByRole('button', { name: 'Start production' }))
-  expect(open).toHaveBeenCalledWith('batch')
-  await user.click(screen.getByRole('button', { name: 'Receive stock' }))
-  expect(open).toHaveBeenCalledWith('receive-picker')
-  await user.click(screen.getByRole('button', { name: 'Open Label Studio' }))
+it('opens Quick Add from the keyboard and navigates to existing sections', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const go = vi.fn()
+  render(<WorkspaceDashboard workspace={demoData()} open={open} go={go} canWrite />)
+  const tiles = within(screen.getByRole('navigation', { name: 'Dashboard quick actions' }))
+  await user.tab()
+  expect(tiles.getByRole('button', { name: 'New' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(open).toHaveBeenCalledWith('quick')
+  await user.click(tiles.getByRole('button', { name: 'Labels' }))
   expect(go).toHaveBeenCalledWith('Labels')
-  expect(screen.getAllByText('How it’s counted')).toHaveLength(4)
-})
-it('shows empty history and preserves read-only access without mutation actions', () => {
-  const w = demoData()
-  w.ingredients = []
-  w.sales = []
-  w.expenses = []
-  w.batches = []
-  w.ledger = []
-  render(<WorkspaceDashboard workspace={w} open={vi.fn()} go={vi.fn()} />)
-  expect(
-    screen.queryByRole('button', { name: 'Add Item' }),
-  ).not.toBeInTheDocument()
-  expect(screen.getByText(/No sales recorded this month/)).toBeInTheDocument()
-  expect(
-    screen.getByText(/No inventory movements recorded yet/),
-  ).toBeInTheDocument()
-  expect(
-    screen.queryByLabelText('Sales by recorded date'),
-  ).not.toBeInTheDocument()
+  expect(tiles.getAllByRole('button')).toHaveLength(11)
 })
 
-it('names icon actions and supports keyboard activation and focus tooltips', async () => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  )
-  const user = userEvent.setup(),
-    open = vi.fn()
-  render(
-    <WorkspaceDashboard
-      workspace={demoData()}
-      open={open}
-      go={vi.fn()}
-      canWrite
-    />,
-  )
-  await user.tab() // Opening inventory link
-  for (const name of [
-    'Add Item',
-    'Add product',
-    'Receive stock',
-    'Start production',
-    'Open Label Studio',
-  ]) {
-    await user.tab()
-    const button = screen.getByRole('button', { name })
-    expect(button).toHaveFocus()
-    expect(button.textContent).toBe('')
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(name)
-    await user.keyboard('{Escape}')
-  }
-  screen.getByRole('button', { name: 'Add Item' }).focus()
-  await user.keyboard('{Enter}')
-  expect(open).toHaveBeenCalledWith('ingredient')
-  screen.getByRole('button', { name: 'Add product' }).focus()
-  await user.keyboard(' ')
-  expect(open).toHaveBeenCalledWith('product')
+it('offers one next action per empty queue and preserves read-only access', () => {
+  const workspace = demoData()
+  for (const key of Object.keys(workspace)) if (key !== 'settings') workspace[key] = []
+  render(<WorkspaceDashboard workspace={workspace} open={vi.fn()} go={vi.fn()} />)
+  expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Record a sale' })).not.toBeInTheDocument()
+  expect(screen.getAllByText(/No sales recorded this month/)[0]).toBeVisible()
+  expect(screen.getByRole('button', { name: 'View events' })).toBeVisible()
+})
+
+it('uses saved records and excludes sales and events outside the window', () => {
+  const workspace = demoData()
+  workspace.sales = [{ id: 'current', name: 'Market sale', date: '2026-12-03', amount: 12.5 }, { id: 'old', name: 'Previous sale', date: '2026-11-30', amount: 100 }]
+  workspace.events = [{ id: 'pickup', name: 'Sunday pickup', status: 'Scheduled', startDate: '2026-12-06' }, { id: 'later', name: 'Later market', status: 'Scheduled', startDate: '2026-12-12' }]
+  render(<WorkspaceDashboard workspace={workspace} today="2026-12-05" open={vi.fn()} go={vi.fn()} />)
+  expect(screen.getByText('Market sale')).toBeVisible()
+  expect(screen.getByText('Sunday pickup')).toBeVisible()
+  expect(screen.queryByText('Previous sale')).not.toBeInTheDocument()
+  expect(screen.queryByText('Later market')).not.toBeInTheDocument()
 })

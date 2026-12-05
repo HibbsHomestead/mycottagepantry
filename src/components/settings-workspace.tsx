@@ -6,6 +6,7 @@ import { billingRequest } from "@/lib/billing-client";
 import { CategoryTaxSettings } from "./product-categories";
 import { BusinessPriceTaxSettings, type PriceTaxRequest } from "./business-price-tax";
 import { StripeOwnerBilling } from "./stripe-owner-billing";
+import { BusinessLogoCard } from "./business-logo";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Palette,
@@ -88,9 +89,11 @@ export function SettingsWorkspace({
   openTaxReports,
   isOwner,
   squareIntegration,
+  onWorkspace,
 }: {
   workspace: Workspace;
   squareIntegration?: ReactNode;
+  onWorkspace?: (workspace: Workspace) => void;
   isOwner?: boolean;
   openTaxReports?: () => void;
   section: string;
@@ -339,6 +342,7 @@ export function SettingsWorkspace({
               >
                 Edit business profile
               </button>
+              {onWorkspace && <BusinessLogoCard workspace={w} canEdit={canSave} onWorkspace={onWorkspace} />}
             </>
           )}
           {selected === "Units & Costing Defaults" && (

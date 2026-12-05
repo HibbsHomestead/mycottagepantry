@@ -89,6 +89,25 @@
 .production-board-card ul {
   padding-inline-start: 1.15rem;
 }
+.production-board-card[data-compact='true'] { gap: 0.4rem; padding: 0.7rem; }
+.production-board-card-title h4 { margin: 0; align-self: center; font-size: 1rem; font-weight: 700; }
+.production-board-card[data-compact='true'] .production-card-output { padding: 0; list-style: none; }
+.production-card-output li { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.production-card-output li > span { text-align: end; flex-shrink: 0; }
+.production-output-over { display: block; color: var(--warning); font-weight: 700; }
+.production-card-output, .production-card-progress, .production-card-status, .production-board-card[data-compact='true'] > .muted {
+  font-size: max(var(--interface-text-min, 0px), 0.8125rem);
+}
+.production-card-progress progress { appearance: none; display: block; width: 100%; height: 0.5rem; margin-top: 0.25rem; border: 0; overflow: hidden; border-radius: 1rem; background: var(--accent-soft); }
+.production-card-progress progress::-webkit-progress-bar { background: var(--accent-soft); }
+.production-card-progress progress::-webkit-progress-value { background: var(--primary); }
+.production-card-progress progress::-moz-progress-bar { background: var(--primary); }
+.production-card-status { color: var(--muted); }
+.production-card-details > summary { min-height: 44px; display: flex; align-items: center; gap: 0.4rem; cursor: pointer; color: var(--primary); font-weight: 650; border-top: 1px solid var(--border); list-style: none; }
+.production-card-details > summary::-webkit-details-marker { display: none; }
+.production-card-details[open] > summary svg { transform: rotate(180deg); }
+.production-card-details > :not(summary) { margin-block-end: 0.5rem; }
+.production-card-details .production-component-action { display: flex; min-height: 44px; text-align: start; white-space: normal; }
 .production-board-card-title {
   display: flex;
   justify-content: space-between;

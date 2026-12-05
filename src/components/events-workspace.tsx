@@ -36,6 +36,8 @@ type Props = {
   ) => Promise<unknown>
   openRecord: (kind: string, record?: Item) => void
   onDirty?: (dirty: boolean) => void
+  createRequested?: boolean
+  onCreateRequestHandled?: () => void
 }
 const Label = ({ name, children }: { name: string; children: ReactNode }) => (
   <label className="event-field">
@@ -52,6 +54,8 @@ export function EventsWorkspace({
   mutate,
   openRecord,
   onDirty,
+  createRequested,
+  onCreateRequestHandled,
 }: Props) {
   const today = ovenToday(state.settings[0])
   const [anchor, setAnchor] = useState(today)
@@ -161,6 +165,11 @@ export function EventsWorkspace({
       budget: '',
     })
   }
+  useEffect(() => {
+    if (!createRequested) return
+    if (editable) create(today)
+    onCreateRequestHandled?.()
+  }, [createRequested, editable, today, onCreateRequestHandled])
   async function act(action: string, data: Record<string, unknown>) {
     if (saving.current) return false
     saving.current = true

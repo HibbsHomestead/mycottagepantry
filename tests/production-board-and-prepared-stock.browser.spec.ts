@@ -182,10 +182,14 @@ for (const width of [1440, 390]) {
         has: page.getByRole('heading', { name: new RegExp(`^${stage}`) }),
       })
     const card = board.locator('article').filter({ hasText: draft.name })
+    const runDetails = card.locator('.production-card-details > summary')
+    async function expandRun() {
+      if (!(await card.locator('.production-card-details[open]').count())) await runDetails.click()
+    }
     const chooseStage = async (stage: string) => {
       if (width === 390) await board.getByRole('group', { name: 'Production stage' }).getByRole('button', { name: new RegExp(`^${stage}`) }).click()
     }
-    await expect(card.getByText('Autumn Market')).toBeVisible()
+    await expect(card.locator(':scope > p').filter({ hasText: 'Autumn Market' })).toBeVisible()
     await expect(card.getByText(/Due 2026-11-24/)).toBeVisible()
     await mkdir(screenshots, { recursive: true })
     if (width === 390)
@@ -201,7 +205,10 @@ for (const width of [1440, 390]) {
       await card
         .locator('.production-board-grip')
         .dragTo(lane('In Progress').getByRole('heading'))
-    } else await card.getByRole('button', { name: 'Review & start' }).press('Enter')
+    } else {
+      await expandRun()
+      await card.getByRole('button', { name: 'Review & start' }).press('Enter')
+    }
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: 'Start run', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('Fixture: review the current run first.')
@@ -215,13 +222,14 @@ for (const width of [1440, 390]) {
     await expect(dialog.getByRole('button', { name: 'Review & finalize' })).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(
-      lane('In Progress').getByRole('button', { name: draft.name }),
+      lane('In Progress').getByRole('heading', { name: draft.name }),
     ).toBeVisible()
     await page.reload()
     await chooseStage('In Progress')
     await expect(
-      lane('In Progress').getByRole('button', { name: draft.name }),
+      lane('In Progress').getByRole('heading', { name: draft.name }),
     ).toBeVisible()
+    await expandRun()
     if (width === 390) await card.getByRole('button', { name: 'Record output' }).tap()
     else await card.getByRole('button', { name: 'Record output' }).click()
     await expect(dialog).toBeVisible()
@@ -229,7 +237,7 @@ for (const width of [1440, 390]) {
     await expect(goodOutput).toHaveValue('')
     await goodOutput.fill('2')
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(lane('In Progress').getByRole('button', { name: draft.name })).toBeVisible()
+    await expect(lane('In Progress').getByRole('heading', { name: draft.name })).toBeVisible()
     await card.getByRole('button', { name: 'Record output' }).click()
     await expect(goodOutput).toHaveValue('2')
     if (width === 1440) await dialog.screenshot({ path: `${screenshots}/record-output.png`, animations: 'disabled' })
@@ -252,9 +260,12 @@ for (const width of [1440, 390]) {
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await page.reload()
     await chooseStage('Ready to Finalize')
-    await expect(lane('Ready to Finalize').getByRole('button', { name: draft.name })).toBeVisible()
+    await expect(lane('Ready to Finalize').getByRole('heading', { name: draft.name })).toBeVisible()
     if (width === 1440) await card.locator('.production-board-grip').dragTo(lane('Completed').getByRole('heading'))
-    else await card.getByRole('button', { name: 'Review & finalize', exact: true }).click()
+    else {
+      await expandRun()
+      await card.getByRole('button', { name: 'Review & finalize', exact: true }).click()
+    }
     await expect(
       dialog.getByRole('heading', { name: 'Finalization review' }),
     ).toBeVisible()
@@ -275,7 +286,7 @@ for (const width of [1440, 390]) {
     await dialog.getByRole('button', { name: 'Finalize production', exact: true }).click()
     await expect(dialog.getByRole('heading', { name: 'Recorded result', exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(card.getByText('Finalized · no backward moves')).toBeVisible()
+    await expect(card.getByText('Completed · finalized')).toBeVisible()
     await expect(card.locator('.production-board-grip')).toHaveCount(0)
     expect(completes).toBe(1)
 

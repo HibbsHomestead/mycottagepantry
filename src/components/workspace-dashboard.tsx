@@ -10,31 +10,83 @@ import {
   StickyNote,
   ArrowDownLeft,
   Tag,
+  BookOpen,
+  CalendarDays,
+  ChartNoAxesCombined,
+  Settings,
+  ShoppingCart,
 } from 'lucide-react'
-import { money, unitLabel, type Workspace, type Item } from '@/lib/domain'
+import { convert, money, unitLabel, type Workspace, type Item } from '@/lib/domain'
 import { dashboardData, knownNumber } from '@/lib/dashboard'
+import { activeProduction, productionOrderInvoices } from '@/lib/production-destinations'
+import { ovenToday } from '@/lib/oven-dates'
+import { resolveLabelData } from '@/lib/label-studio'
+import type { ReactNode } from 'react'
 import { MonthlyFinanceCard } from './monthly-finance-card'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from './ui/tooltip'
 import './workspace-dashboard.css'
 type Props = {
   workspace: Workspace
   financialReady?: boolean
   canWrite?: boolean
+  today?: string
+  onNewEvent?: () => void
   go: (page: string, sub?: string) => void
   open: (kind: string, item?: Item) => void
 }
 const quantity = (value: number) => inventoryQuantity(value, new Intl.NumberFormat().resolvedOptions().locale)
+const shortcuts = [
+  ['Inventory', 'Inventory', Package],
+  ['Recipes', 'Recipes', BookOpen],
+  ['Products', 'Products', Tag],
+  ['Production', 'Production', CookingPot],
+  ['Sales', 'Sales', ChartNoAxesCombined],
+  ['Events', 'Events', CalendarDays],
+  ['Purchasing', 'Purchasing', ShoppingCart],
+  ['Labels', 'Labels', StickyNote],
+  ['Finance', 'Finance', Receipt],
+  ['Settings', 'Settings', Settings],
+] as const
+
+export function dashboardSetupIssues(workspace: Workspace) {
+  return [
+    ...workspace.ingredients.filter((item) => !item.archived && item.needsCostSetup).map((item) => ({ key: `cost:${item.id}`, item, kind: 'ingredient-detail', name: item.name, detail: 'Inventory cost needs setup' })),
+    ...workspace.recipes.filter((recipe) => !recipe.archived && (recipe.lines || []).some((line: Item) => {
+      const item = workspace.ingredients.find((ingredient) => ingredient.id === line.ingredientId)
+      if (!item || !line.unit || !item.unit || !knownNumber(Number(line.quantity)) || line.unit === item.unit) return false
+      try { convert(Number(line.quantity), line.unit, item.unit, item.conversions); return false } catch { return true }
+    })).map((item) => ({ key: `conversion:${item.id}`, item, kind: 'recipe-detail', name: item.name, detail: 'Review recipe unit conversions' })),
+    ...workspace.products.filter((item) => !item.archived && ['food', 'kit'].includes(item.workflow) && ['changed', 'unconfirmed'].includes(resolveLabelData(workspace, { kind: 'product', id: item.id }).allergenReview?.status || '')).map((item) => ({ key: `allergen:${item.id}`, item, kind: 'product-detail', name: item.name, detail: 'Allergen review needs confirmation' })),
+  ]
+}
+
+function DashboardQueue({ title, range, rows, empty, action, onAction, emptyAction }: {
+  title: string
+  range: string
+  rows: { key: string; name: string; detail: ReactNode }[]
+  empty: string
+  action: string
+  onAction: () => void
+  emptyAction?: { label: string; run: () => void }
+}) {
+  const link = rows.length || !emptyAction ? { label: action, run: onAction } : emptyAction
+  const linkButton = <button type="button" className="text-button dashboard-queue-link" onClick={link.run}>{link.label} <ArrowRight size={16} aria-hidden="true" /></button>
+  return <section className="panel dashboard-queue">
+    <div className="dashboard-queue-heading"><h2>{title}</h2><p>{range}</p></div>
+    {rows.length ? <>
+      <ul>{rows.slice(0, 4).map((row) => <li key={row.key}><strong>{row.name}</strong><span>{row.detail}</span></li>)}</ul>
+      {linkButton}
+    </> : <div className="dashboard-queue-empty"><p>{empty}</p>{linkButton}</div>}
+  </section>
+}
+
 export function WorkspaceDashboard({
   workspace: w,
   go,
   open,
   financialReady = true,
   canWrite = false,
+  today = ovenToday(w.settings[0]),
+  onNewEvent,
 }: Props) {
   const d = dashboardData(w),
     max = Math.max(1, ...d.trend.map(([, value]) => value)),
@@ -42,98 +94,35 @@ export function WorkspaceDashboard({
     finishedCount = w.products.filter((p) =>
       ['handmade', 'resale'].includes(p.workflow),
     ).length
+  const lastDay = new Date(`${today}T12:00:00Z`)
+  lastDay.setUTCDate(lastDay.getUTCDate() + 6)
+  const through = lastDay.toISOString().slice(0, 10)
+  const inWindow = (day: unknown): day is string => typeof day === 'string' && day >= today && day <= through
+  const upcoming = [
+    ...(w.events || []).filter((event) => !['canceled', 'cancelled'].includes(String(event.status).toLowerCase()) && event.startDate <= through && (event.endDate || event.startDate) >= today)
+      .map((event) => ({ key: `event:${event.id}`, name: event.name, date: event.startDate, detail: `${event.startDate} · ${event.type || 'Event'}` })),
+    ...(financialReady ? productionOrderInvoices(w) : []).filter((order) => inWindow(order.dueDate) && order.status === 'posted' && Number(order.amount) > Number(order.paid || 0))
+      .map((order) => ({ key: `order:${order.id}`, name: order.name, date: order.dueDate, detail: `${order.dueDate} · Order due` })),
+  ].sort((first, second) => first.date.localeCompare(second.date))
+  const production = w.batches.filter((batch) => activeProduction(batch) && batch.status !== 'completed' && inWindow(batch.date)).sort((first, second) => first.date.localeCompare(second.date))
+  const recent = financialReady ? w.sales.filter((sale) => sale.date?.startsWith(today.slice(0, 7)) && sale.date <= today).sort((first, second) => second.date.localeCompare(first.date)) : []
+  const attention = dashboardSetupIssues(w)
   return (
     <div className="dashboard-preview">
+      <nav className="dashboard-tiles" aria-label="Dashboard quick actions">
+        {canWrite && <button type="button" className="btn secondary dashboard-tile dashboard-tile-new" aria-haspopup="dialog" onClick={() => open('quick')}><Plus size={23} aria-hidden="true" /> New</button>}
+        {shortcuts.map(([label, page, Icon]) => <button type="button" key={page} className="btn secondary dashboard-tile" onClick={() => go(page)}><Icon size={22} aria-hidden="true" />{label}</button>)}
+      </nav>
+      <div className="dashboard-queues">
+        <DashboardQueue title="Upcoming events and orders" range="Next 7 days" rows={upcoming} empty="No events or orders are due in this window." action="View events" onAction={() => go('Events')} emptyAction={canWrite && onNewEvent ? { label: 'Add an event', run: onNewEvent } : undefined} />
+        <DashboardQueue title="Low stock" range="Current stock · saved reorder points" rows={[...d.low, ...d.packagingLow].map((item) => ({ key: item.id, name: item.name, detail: `${quantity(item.quantity)} ${unitLabel(item.unit)} on hand · reorder at ${quantity(item.threshold)}` }))} empty={d.unconfigured || d.packagingUnconfigured ? 'No low stock identified. Some items still need reorder points.' : 'No tracked items are at or below their reorder point.'} action="Review stock" onAction={() => go('Pantry', 'Low stock')} />
+        <DashboardQueue title="Upcoming production" range="Next 7 days" rows={production.map((batch) => ({ key: batch.id, name: batch.name, detail: batch.date }))} empty="No production scheduled in this window." action="Open production" onAction={() => go('Production')} emptyAction={canWrite ? { label: 'Plan a run', run: () => open('batch') } : undefined} />
+        <DashboardQueue title="Recent sales" range="Month to date" rows={recent.map((sale) => ({ key: sale.id, name: sale.name || sale.channel || 'Sale', detail: `${sale.date}${knownNumber(sale.amount) ? ` · ${money(sale.amount)}` : ''}` }))} empty={financialReady ? 'No sales recorded this month.' : 'Recorded sales are not available yet.'} action="View sales" onAction={() => go('Sales')} emptyAction={canWrite && financialReady ? { label: 'Record a sale', run: () => open('sale') } : undefined} />
+        <DashboardQueue title="Needs attention" range="Current setup" rows={attention} empty="No setup issues found in the records checked here." action="Review notifications" onAction={() => open('notifications')} />
+      </div>
+      <details className="dashboard-overview">
+      <summary>Inventory and financial overview</summary>
       <a className="btn secondary" href="#Inventory/Counts">Set up opening inventory / resume physical count</a>
-      <section
-        className="dashboard-welcome"
-        aria-label="Welcome and quick actions"
-      >
-        <div>
-          <h2>Quick actions</h2>
-        </div>
-        <div
-          className="dashboard-quick-actions"
-          aria-label="Dashboard quick actions"
-        >
-          <TooltipProvider>
-            {canWrite && (
-              <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      className="btn"
-                      onClick={() => open('ingredient')}
-                      aria-label="Add Item"
-                    >
-                      <Plus size={20} aria-hidden="true" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    Add Item
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      className="btn secondary"
-                      onClick={() => open('product')}
-                      aria-label="Add product"
-                    >
-                      <Tag size={20} aria-hidden="true" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    Add product
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      className="btn secondary"
-                      onClick={() => open('receive-picker')}
-                      aria-label="Receive stock"
-                    >
-                      <Receipt size={20} aria-hidden="true" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    Receive stock
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      className="btn secondary"
-                      onClick={() => open('batch')}
-                      aria-label="Start production"
-                    >
-                      <CookingPot size={20} aria-hidden="true" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    Start production
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  className="btn secondary"
-                  onClick={() => go('Labels')}
-                  aria-label="Open Label Studio"
-                >
-                  <StickyNote size={20} aria-hidden="true" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" sideOffset={6}>
-                Open Label Studio
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
-      </section>
       <section
         className="dashboard-metrics"
         aria-label="Inventory and production overview"
@@ -457,6 +446,7 @@ export function WorkspaceDashboard({
           Purchase orders <ArrowRight size={16} />
         </button>
       </div>
+      </details>
     </div>
   )
 }

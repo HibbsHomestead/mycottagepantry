@@ -235,9 +235,11 @@ import { IngredientDetail } from '@/components/ingredient-detail'
 import { PrepStockSourceSelect, StockPrepPanel } from '@/components/stock-prep'
 import { PantryPhoto } from '@/components/pantry-photo'
 import { PantryInventory, PantrySummary } from '@/components/pantry-inventory'
-import { WorkspaceDashboard } from '@/components/workspace-dashboard'
+import { dashboardSetupIssues, WorkspaceDashboard } from '@/components/workspace-dashboard'
 import { TaxCenter } from '@/components/tax-center'
 import { SettingsWorkspace } from '@/components/settings-workspace'
+import { BusinessLogoBadge } from '@/components/business-logo'
+import { businessLogoAsset } from '@/lib/business-logo'
 import { ProductPriceTaxField } from '@/components/business-price-tax'
 import {
   defaultAppearance,
@@ -266,6 +268,7 @@ const quickActions = [
   ['Record an expense', 'expense'],
   ['Create purchase order', 'order'],
 ]
+const fullQuickActions = [...quickActions, ['New event', 'dashboard-event'], ['Record purchase', 'dashboard-purchase'], ['Create label', 'dashboard-label']]
 const navigation = [
   { name: 'Dashboard', icon: LayoutDashboard },
   { name: 'Inventory', icon: Package },
@@ -376,6 +379,7 @@ export function WorkspaceApp() {
     [labelProduct, setLabelProduct] = useState(''),
     [labelDesign, setLabelDesign] = useState(''),
     [labelCreateRequest, setLabelCreateRequest] = useState(0),
+    [eventCreateRequest, setEventCreateRequest] = useState(false),
     [assortmentRunId, setAssortmentRunId] = useState(''),
     [previewProduct, setPreviewProduct] = useState<Item | null>(null),
     [previewLabelId, setPreviewLabelId] = useState(''),
@@ -589,6 +593,7 @@ export function WorkspaceApp() {
     products = state.products,
     batches = state.batches,
     business = state.settings[0]
+  const businessLogo = businessLogoAsset(state)
   const recipeCategoryOptions = recipeCategories(state)
   let legacyInputs: Item[] = []
   let legacyInputIssue = ''
@@ -716,6 +721,23 @@ export function WorkspaceApp() {
     if (!go('Labels', 'Assortments')) return
     setAssortmentContext({ productId, batchId })
     setModal(null)
+  }
+  function openDashboardCreate(kind: string) {
+    if (kind === 'dashboard-event') {
+      if (!go('Events')) return
+      setEventCreateRequest(true)
+      setModal(null)
+    } else if (kind === 'dashboard-label') {
+      if (!go('Labels', 'Labels')) return
+      setLabelProduct('')
+      setLabelDesign('')
+      setLabelCreateRequest((request) => request + 1)
+      setModal(null)
+    } else if (kind === 'dashboard-purchase') {
+      if (!go('Purchasing')) return
+      setFinanceReceiptEntry('purchaseManual')
+      setModal(null)
+    } else open(kind)
   }
   const navigationGuard = useRef<() => boolean>(() => false)
   const openedBasketLink = useRef<string | undefined>(undefined)
@@ -1785,8 +1807,8 @@ export function WorkspaceApp() {
           />
         </a>
         <button className="workspace-switch" onClick={() => open('workspace')}>
-          <span className="workspace-avatar">HH</span>
-          <span>
+          <BusinessLogoBadge name={business.name} src={businessLogo ? `${businessLogo.fileUrl}&imageWidth=128` : undefined} alt={business.logoAlt || ''} fit={business.logoFit} />
+          <span className="workspace-switch-name">
             <strong>{business.name}</strong>
             <small>Business oven</small>
           </span>
@@ -1875,8 +1897,8 @@ export function WorkspaceApp() {
                 align="end"
                 className="workspace-menu quick-add-menu"
               >
-                {quickActions.map(([name, kind]) => (
-                  <DropdownMenuItem key={kind} onSelect={() => open(kind)}>
+                {(['Owner', 'Manager'].includes(role) ? fullQuickActions : quickActions).map(([name, kind]) => (
+                  <DropdownMenuItem key={kind} onSelect={() => openDashboardCreate(kind)}>
                     <Plus size={17} />
                     {name}
                   </DropdownMenuItem>
@@ -1952,7 +1974,7 @@ export function WorkspaceApp() {
                 {page === 'Events'
                   ? 'Events & Pickup Days'
                   : page === 'Dashboard'
-                    ? `Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}.`
+                    ? 'Dashboard'
                     : page === 'Finances' && sub === 'Tax center'
                       ? 'Tax Center'
                       : page === 'Products & Pricing' && sub === 'Categories'
@@ -1965,7 +1987,7 @@ export function WorkspaceApp() {
                   : route.section === 'Purchasing'
                   ? 'Review receipts, record purchases, and track incoming stock.'
                   : page === 'Dashboard'
-                    ? 'Here’s what needs your attention today.'
+                    ? `${business.name} · ${new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${ovenToday(business)}T12:00:00Z`))}`
                     : page === 'Resale'
                       ? 'Manage purchased merchandise, receiving, and recorded stock.'
                     : page === 'Handmade'
@@ -2008,6 +2030,8 @@ export function WorkspaceApp() {
                   busy={busy}
                   mutate={mutate}
                   openRecord={open}
+                  createRequested={eventCreateRequest}
+                  onCreateRequestHandled={() => setEventCreateRequest(false)}
                   onDirty={(dirty) => {
                     workflowDirty.current = dirty
                   }}
@@ -2134,6 +2158,8 @@ export function WorkspaceApp() {
                   workspace={state}
                   financialReady={ready}
                   canWrite={['Owner', 'Manager'].includes(role)}
+                  today={ovenToday(business)}
+                  onNewEvent={() => openDashboardCreate('dashboard-event')}
                   go={go}
                   open={open}
                 />
@@ -2791,6 +2817,7 @@ export function WorkspaceApp() {
                       <ProductionBoard state={state} busy={busy}
                         mutate={mutate}
                         plan={(eventId) => { open('batch'); if (eventId) setDraft((previous) => ({ ...previous, initialEventId: eventId })) }}
+                        planComponent={(product) => open('batch', product)}
                         canStart={ready && ['Owner', 'Manager'].includes(role)}
                         canComplete={ready && ['Owner', 'Manager', 'Production Staff'].includes(role)}
                         open={(run, destination) => open(run.productionVersion || run.status === 'completed' ? 'batch-detail' : ['scheduled', 'planned'].includes(run.status) ? 'production' : 'complete', run, false, false, destination === 'Completed', true)} />
@@ -3552,6 +3579,7 @@ export function WorkspaceApp() {
               {page === 'Baking Converter' && <BakingConverter ready={ready} canSave={ready && ['Owner', 'Manager'].includes(role)} ingredients={state.ingredients || []} />}
               {page === 'Settings' && (
                 <SettingsWorkspace
+                  onWorkspace={setState}
                   squareIntegration={<SquareIntegration allowed={ready && role === 'Owner' && !demo} onWorkspace={setState} />}
                   openTaxReports={() => go('Finances', 'Tax center')}
                   isOwner={ready && role === 'Owner'}
@@ -3658,6 +3686,9 @@ export function WorkspaceApp() {
           </SectionWorkspace>
         </ApplicationPage>
       </div>
+      {page === 'Dashboard' && <footer className="dashboard-help-footer">
+        <a href="/help" className="btn secondary"><CircleHelp size={18} aria-hidden="true" /> Help</a>
+      </footer>}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         {navigation.slice(0, 4).map(({ name, icon: Icon }) => (
           <button
@@ -3674,6 +3705,7 @@ export function WorkspaceApp() {
           <Menu size={22} />
           <span>More</span>
         </button>
+        {page === 'Dashboard' && <button type="button" onClick={(event) => openHelp(event.currentTarget)}><CircleHelp size={22} aria-hidden="true" /><span>Help</span></button>}
       </nav>
       {modal === 'add-item' && (
         <AddItemDialog
@@ -6345,8 +6377,8 @@ export function WorkspaceApp() {
           )}
           {modal === 'quick' && (
             <div className="quick-modal-grid">
-              {quickActions.map(([name, kind]) => (
-                <button key={kind} onClick={() => open(kind)}>
+              {fullQuickActions.map(([name, kind]) => (
+                <button key={kind} onClick={() => openDashboardCreate(kind)}>
                   <Plus size={18} />
                   {name}
                   <ChevronRight size={16} />
@@ -6356,6 +6388,7 @@ export function WorkspaceApp() {
           )}
           {modal === 'notifications' && (
             <div className="picker-list">
+              {dashboardSetupIssues(state).map((issue) => <button type="button" key={issue.key} onClick={() => open(issue.kind, issue.item)}><TriangleAlert size={18} aria-hidden="true" /><span><strong>{issue.name}</strong><small>{issue.detail}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}
               {[
                 ...low.map((i) => ({
                   name: i.name,

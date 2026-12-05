@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, GripVertical } from 'lucide-react'
+import { ArrowRight, ChevronDown, GripVertical } from 'lucide-react'
 import {
   convert,
   recipeProductionLines,
@@ -68,22 +68,26 @@ export function productionStage(
     run.status === 'in_progress' ||
     (run.productionVersion && run.status === 'scheduled')
   ) {
-    if (state && run.productionVersion && run.status === 'scheduled') {
-      const lines = productionRunLines(run)
-      const calculation = combinedProductionRequirements(lines, state)
-      if (
-        calculation.costKnown &&
-        !productionReviewIssues(lines, calculation).length &&
-        !basketChecklistIssues(lines, state, checklistStages).length &&
-        !basketAllocationIssues(lines, state, run.id).length &&
-        !lines.some((line) => staleBasket(line, state))
-      )
-        return 'Ready to Finalize'
-    }
+    if (state && run.productionVersion && run.status === 'scheduled' && !productionBoardBlockers(run, state).length)
+      return 'Ready to Finalize'
     return 'In Progress'
   }
   if (run.status === 'scheduled') return 'Planned'
   if (['draft', 'planned'].includes(run.status)) return 'Planned'
+}
+
+export function productionBoardBlockers(run: Item, state: Workspace) {
+  const lines = productionRunLines(run)
+  const calculation = combinedProductionRequirements(lines, state)
+  const materialIssues = productionReviewIssues(lines, calculation)
+  const checklist = basketChecklistIssues(lines, state, checklistStages)
+  return [...new Set([
+    ...materialIssues,
+    ...(!calculation.costKnown && !materialIssues.length ? ['Verify material requirements and recorded inventory costs.'] : []),
+    ...basketAllocationIssues(lines, state, run.id),
+    ...lines.filter((line) => staleBasket(line, state)).map((line) => `${line.name}: basket setup changed. Save the updated plan and review its checklist.`),
+    ...checklist,
+  ])]
 }
 
 export function productionDestinations(run: Item, state?: Workspace): Stage[] {
@@ -265,6 +269,7 @@ export function ProductionBoard({
   canComplete,
   open,
   plan,
+  planComponent,
   mutate,
 }: {
   state: Workspace
@@ -273,6 +278,7 @@ export function ProductionBoard({
   canComplete: boolean
   open: (run: Item, destination?: Stage) => void
   plan: (eventId?: string) => void
+  planComponent?: (product: Item) => void
   mutate: (
     action: string,
     table: string,
@@ -358,6 +364,7 @@ export function ProductionBoard({
       if (focusedStage === 'Completed') setView('completed')
       setStatus((current) => (current ? focusedStage : current))
       setFocused({ ...focused, stage: focusedStage })
+      setAnnouncement(`Run moved to ${focusedStage}.`)
     }
   }, [focused, focusedStage])
   const allowed = (run: Item) =>
@@ -654,9 +661,18 @@ export function ProductionBoard({
                         basketChecklist(line, state, checklistStage),
                       )
                       .filter((entry) => !entry.supply)
-                    const contents = lines.flatMap((line) => basketProduction(line, state, run.id))
-                    const needsContents = contents.some((row) => row.ready < row.packingRequired)
+                    const contents = lines.flatMap((line) => basketProduction(line, state, run.id).map((row) => ({ ...row, line })))
+                    const missing = contents.filter((row) => row.ready < row.packingRequired)
+                    const needsContents = missing.length > 0
+                    const readyCount = stage === 'Completed' ? contents.length : contents.length - missing.length
                     const packed = lines.flatMap((line) => basketChecklist(line, state, 'packed')).filter((entry) => !entry.supply)
+                    const packedCount = packed.filter((entry) => entry.mark?.checked).length
+                    const outputCount = lines.filter((line) => Number(line.actualYield ?? line.output) > 0).length
+                    const blockers = stage === 'In Progress' && run.productionVersion && run.status === 'scheduled' ? productionBoardBlockers(run, state) : []
+                    const next = stage === 'Completed' ? 'View completed run' : !destinations.length ? 'View run' : stage === 'Planned' ? contents.length ? 'Review & start basket' : 'Review & start' : stage === 'Ready to Finalize' ? 'Review & finalize' : needsContents ? 'Review contents' : outputCount < lines.length || !lines.length ? 'Record output' : contents.length && blockers.some((issue) => /— (reviewed|picked|packed)/.test(issue)) ? 'Review basket checklists' : 'Review blockers'
+                    const shortUnit = (row: (typeof missing)[number]) => row.component.basis === 'unpackaged' ? row.component.contentUnit || 'units' : row.packingRequired - row.ready === 1 ? 'package' : 'packages'
+                    const statusText = stage === 'Completed' ? 'Completed · finalized' : !destinations.length ? `${stage} · your role can view this run` : stage === 'In Progress' && needsContents ? `Blocked: ${missing[0].name} short ${inventoryQuantity(missing[0].packingRequired - missing[0].ready)} ${shortUnit(missing[0])}${missing.length > 1 ? ` · ${missing.length} content lines short` : ''}` : stage === 'In Progress' && blockers.length && next === 'Review blockers' ? `Blocked: ${blockers[0]}` : `${stage} · next: ${next.toLowerCase()}`
+                    const Details = lines.length ? 'details' : 'div'
                     const parents = [...new Set(lines.flatMap((line) => basketAssignments(line).map((entry) => entry.runId)))].flatMap((id) => state.batches.filter((entry) => entry.id === id))
                     return (
                       <div className="production-board-card-slot" key={run.id}>
@@ -664,26 +680,12 @@ export function ProductionBoard({
                           (!index ||
                             groupName(inLane[index - 1]) !==
                               groupName(card)) && <h4>{groupName(card)}</h4>}
-                        <article className="production-board-card">
+                        <article className="production-board-card" data-compact={!!lines.length}>
                           <small className="production-card-type">
                             {card.type}
                           </small>
                           <div className="production-board-card-title">
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() =>
-                                move(
-                                  run,
-                                  stage === 'Ready to Finalize'
-                                    ? destinations[0]
-                                    : undefined,
-                                )
-                              }
-                            >
-                              {run.name === 'Production run' ? products.join(', ') || recipe?.name || run.name : run.name}{' '}
-                              <ArrowRight size={14} aria-hidden="true" />
-                            </button>
+                            {lines.length ? <h4>{run.name === 'Production run' ? products.join(', ') || run.name : run.name}</h4> : <button type="button" className="text-button" onClick={() => move(run)}>{run.name} <ArrowRight size={14} aria-hidden="true" /></button>}
                             {!!destinations.length && !busy && (
                               <span
                                 className="production-board-grip"
@@ -760,19 +762,15 @@ export function ProductionBoard({
                             )}
                           {lines.length ? (
                             <ul className="production-card-output">
-                              {lines.map((line) => (
+                              {lines.map((line) => {
+                                const recorded = line.actualYield ?? line.output
+                                const over = Number(recorded) > Number(line.quantity)
+                                return (
                                 <li key={line.id}>
-                                  {line.name}: {line.quantity}{' '}
-                                  {line.definition?.product?.workflow === 'kit'
-                                    ? 'baskets'
-                                    : 'packages'}{' '}
-                                  planned
-                                  {line.actualYield != null ||
-                                  Number(line.output) > 0
-                                    ? ` · ${line.actualYield ?? line.output} ${stage === 'Completed' ? 'completed' : 'recorded'}`
-                                    : ''}
+                                  <strong>{line.name}</strong><span><span className="sr-only">Recorded / planned: </span>{recorded ?? '—'} / {line.quantity}{over && <small className="production-output-over">Over-production</small>}</span>
                                 </li>
-                              ))}
+                                )
+                              })}
                             </ul>
                           ) : (
                             <p>
@@ -780,16 +778,25 @@ export function ProductionBoard({
                               {recipe?.yieldUnit || run.unit || 'units'}
                             </p>
                           )}
-                          {(run.date || run.dueDate) && (
+                          {(run.date || run.dueDate || links.length > 0) && (
                             <p className="muted">
                               {[
-                                run.date && `Production ${run.date}`,
-                                run.dueDate && `Due ${run.dueDate}`,
+                                run.date,
+                                run.dueDate && run.dueDate !== run.date && `Due ${run.dueDate}`,
+                                ...links.map((link) => link.id.startsWith('order:') ? `Order: ${link.name}` : link.name),
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}
                             </p>
                           )}
+                          {!!lines.length && <div className="production-card-progress">
+                            <p>{contents.length ? `Contents ${readyCount} of ${contents.length} · Packed ${packedCount} of ${packed.length}` : `Output recorded ${outputCount} of ${lines.length}`}</p>
+                            <progress aria-label={contents.length ? `Contents ready ${readyCount} of ${contents.length}; packed ${packedCount} of ${packed.length}` : 'Product output recorded'} value={contents.length ? readyCount + packedCount : outputCount} max={contents.length ? contents.length + packed.length : lines.length} />
+                          </div>}
+                          <p className="production-card-status">{statusText}</p>
+                          <Details className="production-card-details">
+                          {!!lines.length && <summary aria-label={`Run details: ${run.name}`}><ChevronDown size={16} aria-hidden="true" /> Run details</summary>}
+                          {stage === 'In Progress' && lines.some((line) => Number(line.output) > Number(line.quantity)) && <p>Recorded output exceeds the plan. Correct the count if it was entered incorrectly. If it is accurate, confirm enough materials and component stock for the larger output before finalizing.</p>}
                           {!!links.length && (
                             <ul>
                               {links.map((link) => (
@@ -809,8 +816,7 @@ export function ProductionBoard({
                           )}
                           {parents.map((parent) => <button key={parent.id} type="button" className="text-button" onClick={() => open(parent)}>Basket: {parent.name}</button>)}
                           {!!contents.length && <>
-                            <p><strong>Contents ready: {stage === 'Completed' ? contents.length : contents.filter((row) => row.ready >= row.packingRequired).length} of {contents.length}</strong> · Packed: {packed.filter((entry) => entry.mark?.checked).length} of {contents.length}</p>
-                            {stage !== 'Completed' && needsContents && <ul>{contents.filter((row) => row.ready < row.packingRequired).map((row) => <li key={row.component.productId}>{row.name}: {row.packingRequired - row.ready} packages {row.setup ? 'need setup' : row.resale ? 'to obtain' : 'still needed'}.</li>)}</ul>}
+                            {stage !== 'Completed' && needsContents && <><p>Packing uses recorded good output plus rejected units. Linked component plans are based on the planned count.</p><ul>{missing.map((row) => <li key={`${row.line.id}:${row.component.productId}`}><strong>{row.name}</strong> ({row.line.name}): short {inventoryQuantity(row.packingRequired - row.ready)} {shortUnit(row)}. {row.resale ? 'Receive finished stock.' : row.setup ? row.setup : row.line.basketPlan ? 'Finish linked work or review stock allocations.' : 'Produce the missing stock in a separate run.'}{!row.line.basketPlan && !row.resale && !row.setup && canStart && planComponent && row.item && <button type="button" className="text-button production-component-action" disabled={busy} onClick={() => planComponent(row.item!)}>Plan {row.name}</button>}</li>)}</ul></>}
                             <details className="basket-board-checklist"><summary>Component production</summary>{lines.map((line) => <BasketProductionWork key={line.id} line={line} state={state} parentId={run.id} open={(component) => move(component)} disabled={busy} />)}</details>
                           </>}
                           {!!reviewItems.length && (
@@ -846,6 +852,7 @@ export function ProductionBoard({
                               }
                             />
                           ))}
+                          {!!blockers.length && <details className="production-board-warning"><summary>Requirements before finalization</summary><ul>{blockers.map((issue) => <li key={issue}>{issue}</li>)}</ul></details>}
                           {stage !== 'Completed' &&
                             !contents.length && !(warnings.length || prep.length) && (
                               <p className="muted">
@@ -874,20 +881,7 @@ export function ProductionBoard({
                             disabled={busy}
                             onClick={() => move(run, destinations[0])}
                           >
-                            {stage === 'Completed'
-                              ? 'View completed run'
-                              : !destinations.length
-                                ? 'View run'
-                                : stage === 'Planned'
-                                  ? contents.length ? 'Review & start basket' : 'Review & start'
-                                  : stage === 'In Progress'
-                                    ? contents.length ? needsContents ? 'Make contents' : 'Pack baskets' : lines.length > 0 &&
-                                      lines.every(
-                                        (line) => Number(line.output) > 0,
-                                      )
-                                      ? 'Review blockers'
-                                      : 'Record output'
-                                    : 'Review & finalize'}
+                            {needsContents && stage === 'In Progress' && destinations.length ? 'Open run to review output and contents' : next}
                           </button>
                           {stage === 'Completed' ? (
                             <small>Finalized · no backward moves</small>
@@ -896,6 +890,7 @@ export function ProductionBoard({
                               <small>Your role cannot advance this run.</small>
                             )
                           )}
+                          </Details>
                         </article>
                       </div>
                     )

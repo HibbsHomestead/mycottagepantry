@@ -152,7 +152,7 @@ export function LabelPreviewDialog({
     [product.id, doc],
   )
   const data = useMemo(
-    () => resolveLabelData(w, source, brand, doc?.ingredientMerge),
+    () => resolveLabelData(w, source, brand, doc?.ingredientMerge, undefined, doc?.id),
     [w, source, brand, doc],
   )
   const assets = useMemo(

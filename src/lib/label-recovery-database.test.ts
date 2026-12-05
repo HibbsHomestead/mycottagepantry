@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { PGlite } from '@electric-sql/pglite'
+import sharp from 'sharp'
 import type { Context } from '@netlify/functions'
 import type { Item } from './domain'
 import { readFile } from 'node:fs/promises'
@@ -24,7 +25,32 @@ const runtime = vi.hoisted(() => ({
   expired: false,
   selected: undefined as string | undefined,
   failWrite: false,
+  graphics: new Map<string, ArrayBuffer>(),
 }))
+vi.mock('@netlify/blobs', async (original) => {
+  const real = await original<typeof import('@netlify/blobs')>()
+  return {
+    ...real,
+    getStore: (options: string | { name: string }) => {
+      if (
+        (typeof options === 'string' ? options : options.name) !==
+        'label-graphics'
+      )
+        return typeof options === 'string'
+          ? real.getStore(options)
+          : real.getStore(options)
+      return {
+        get: async (key: string) => runtime.graphics.get(key) || null,
+        set: async (key: string, value: ArrayBuffer) => {
+          runtime.graphics.set(key, value)
+        },
+        delete: async (key: string) => {
+          runtime.graphics.delete(key)
+        },
+      }
+    },
+  }
+})
 vi.mock('@netlify/database', () => ({
   getDatabase: () => ({ pool: { connect: async () => runtime.client } }),
 }))
@@ -750,4 +776,161 @@ it('atomically deletes mixed saved and preserved designs, retaining copies, chec
   ).toBe(false)
   expect((await request('labelDelete', { ids: [legacy.id] })).status).toBe(400)
   runtime.user = 'label-owner-a'
+})
+
+it('uses a tenant-owned graphic for the shared logo and preserves the saved binding after removal', async () => {
+  const saveLogo = async (
+    format: 'png' | 'jpeg' | 'webp',
+    expectedAssetId = '',
+  ) => {
+    const bytes = await sharp({
+      create: { width: 64, height: 48, channels: 3, background: '#c3baa5' },
+    })
+      .withExif({ IFD0: { Artist: 'Private test data' } })
+      .toFormat(format)
+      .toBuffer()
+    const form = new FormData()
+    form.set(
+      'file',
+      new File([new Uint8Array(bytes)], `fixture.${format}`, {
+        type: `image/${format}`,
+      }),
+    )
+    form.set('expectedAssetId', expectedAssetId)
+    form.set('fit', 'cover')
+    form.set('alt', 'Fixture bakery mark')
+    const response = await handler(
+      new Request(
+        'https://label-test.invalid/api/workspace?upload=1&businessLogo=1',
+        { method: 'POST', body: form },
+      ),
+      context,
+    )
+    return { status: response.status, ...(await response.json()) }
+  }
+  const image = (id: string) =>
+    handler(
+      new Request(`https://label-test.invalid/api/workspace?asset=${id}`),
+      context,
+    )
+  const first = await saveLogo('png')
+  expect(first.status, first.error).toBe(200)
+  const id = first.asset.id
+  expect(first.workspace.settings[0]).toMatchObject({
+    logoAssetId: id,
+    logoFit: 'cover',
+    logoAlt: 'Fixture bakery mark',
+  })
+  const retained = runtime.graphics.get(`${orgA}/logo-sources/${id}`)
+  expect((await sharp(Buffer.from(retained!)).metadata()).exif).toBeDefined()
+  const served = await image(id)
+  expect(served.headers.get('content-type')).toBe('image/png')
+  expect(
+    (await sharp(Buffer.from(await served.arrayBuffer())).metadata()).exif,
+  ).toBeUndefined()
+  const document = {
+    ...label(),
+    elements: [newElement('image', '', 'business.logo')],
+  }
+  const saved = await request('labelSave', { document, expectedRevision: 0 })
+  expect(saved.status, saved.error).toBe(200)
+  const print = async () => {
+    const response = await handler(
+      new Request('https://label-test.invalid/api/workspace?labelPdf=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          templateId: document.id,
+          source: document.source,
+          copies: 1,
+          layout: { ...defaultSheet, mode: 'roll' },
+        }),
+      }),
+      context,
+    )
+    expect(
+      response.status,
+      response.ok ? '' : await response.clone().text(),
+    ).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/pdf')
+    expect(
+      Buffer.from(await response.arrayBuffer()).toString('latin1'),
+    ).toContain('/Subtype /Image')
+    return response.headers.get('X-Label-Job')
+  }
+  const initialPrint = await print()
+  const second = await saveLogo('jpeg', id)
+  expect(second.status, second.error).toBe(200)
+  const third = await saveLogo('webp', second.asset.id)
+  expect(third.status, third.error).toBe(200)
+  try {
+    runtime.user = 'label-owner-b'
+    expect((await image(id)).status).toBe(400)
+    expect(
+      (
+        await request('labelImageAssignment', {
+          target: 'businessLogo',
+          assetId: id,
+        })
+      ).status,
+    ).toBe(400)
+    runtime.user = 'label-reader'
+    expect(
+      (
+        await request(
+          'businessLogo',
+          {
+            assetId: '',
+            expectedAssetId: third.asset.id,
+            alt: '',
+            fit: 'contain',
+          },
+          'settings',
+        )
+      ).status,
+    ).toBe(400)
+  } finally {
+    runtime.user = 'label-owner-a'
+  }
+  const reused = await request(
+    'businessLogo',
+    { assetId: second.asset.id, expectedAssetId: third.asset.id, alt: '', fit: 'contain' },
+    'settings',
+  )
+  expect(reused.status, reused.error).toBe(200)
+  expect(reused.workspace.settings[0].logoAssetId).toBe(second.asset.id)
+  expect(reused.workspace.graphic_assets).toEqual(third.workspace.graphic_assets)
+  const removed = await request(
+    'businessLogo',
+    { assetId: '', expectedAssetId: second.asset.id, alt: '', fit: 'contain' },
+    'settings',
+  )
+  expect(removed.status, removed.error).toBe(200)
+  const state = removed.workspace
+  expect(state.settings[0].logoAssetId).toBe('')
+  expect(
+    state.label_templates.find((entry: Item) => entry.id === document.id),
+  ).toEqual(
+    saved.workspace.label_templates.find(
+      (entry: Item) => entry.id === document.id,
+    ),
+  )
+  expect(
+    resolveLabelData(
+      state,
+      document.source!,
+      undefined,
+      undefined,
+      undefined,
+      document.id,
+    ).values['business.logo'],
+  ).toBe(id)
+  expect((await image(id)).status).toBe(200)
+  const printAfterRemoval = await print()
+  const printJobs = (await request()).workspace.label_print_jobs
+  for (const jobId of [initialPrint, printAfterRemoval])
+    expect(
+      printJobs.find((job: Item) => job.id === jobId).renderedDataSnapshot
+        .values['business.logo'],
+    ).toBe(id)
 })
