@@ -42,13 +42,13 @@ for (const width of [320, 390, 430, 820, 1440]) {
       })
     await page.goto(workspaceFixtureUrl('Inventory/Craft Materials'))
     const actions = page.locator('.inventory-primary-actions')
-    await expect(actions.locator(':scope > .btn')).toHaveCount(6)
-    await expect(
-      actions.getByRole('button', {
+    await expect(actions.locator(':scope > .btn')).toHaveCount(width <= 1024 ? 6 : 8)
+    const printLabels = actions.getByRole('button', {
         name: 'Print shelf/bin labels (0)',
         exact: true,
-      }),
-    ).toBeEnabled()
+    })
+    if (width <= 1024) await expect(printLabels).toHaveCount(0)
+    else await expect(printLabels).toBeEnabled()
     const inventory = page.locator('.pantry-v2')
     await expect(
       inventory.locator(
@@ -132,7 +132,7 @@ for (const width of [320, 390, 430, 820, 1440]) {
       'Scan barcode',
       'Scan to receive',
       'Inventory count sessions',
-      'Location labels',
+      ...(width > 1024 ? ['Location labels'] : []),
     ]) {
       await actions.getByRole('button', { name, exact: true }).click()
       const dialog = page.getByRole('dialog')
@@ -191,6 +191,12 @@ for (const width of [320, 390, 430, 820, 1440]) {
     await inventory
       .getByRole('textbox', { name: 'Search pantry' })
       .fill('Bread flour')
+    if (width <= 1024) {
+      await expect(printLabels).toHaveCount(0)
+      expect(writes.every((action) => action === 'pantryView')).toBe(true)
+      expect(JSON.stringify(workspace.ingredients)).toBe(originalStock)
+      return
+    }
     await actions
       .getByRole('button', { name: 'Print shelf/bin labels (0)' })
       .click()

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LabelCanvas } from './label-canvas'
 import { RollArtworkPreview } from './label-print-media'
@@ -48,6 +49,7 @@ export function LabelAssortmentWorkflow({
   onWorkspace: (workspace: Workspace) => void
   onReviewAllergens?: ReviewMutation
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const [plan, setPlan] = useState<AssortmentPlan>(() => ({
     name: '',
     templateId: '',
@@ -186,6 +188,7 @@ export function LabelAssortmentWorkflow({
     setTarget(outer)
   }
   async function action(op: string, job?: Item) {
+    if (['approve', 'printed', 'applied'].includes(op) && !labelPrintingAllowed()) return
     if (working.current || !canEdit || !scope) return
     const controller = new AbortController()
     working.current = true
@@ -709,7 +712,7 @@ export function LabelAssortmentWorkflow({
             ])}
           </select>
         </label>
-        <label>
+        {labelPrinting && <label>
           Browser print profile{' '}
           <select
             value={profileId}
@@ -724,7 +727,7 @@ export function LabelAssortmentWorkflow({
                 </option>
               ))}
           </select>
-        </label>
+        </label>}
       </fieldset>
       {reviewState.issue && (
         <p className="warning-text">{reviewState.issue}</p>
@@ -755,7 +758,7 @@ export function LabelAssortmentWorkflow({
               <LabelCanvas document={review.document} data={review.data} />
             </div>
           </div>
-          {printer && !mediaIssue && (
+          {labelPrinting && printer && !mediaIssue && (
             <RollArtworkPreview design={review.document} profile={printer}>
               <LabelCanvas
                 document={{
@@ -766,13 +769,13 @@ export function LabelAssortmentWorkflow({
               />
             </RollArtworkPreview>
           )}
-          {mediaIssue && <p className="warning-text">{mediaIssue}</p>}
-          <p className="table-note">
+          {labelPrinting && mediaIssue && <p className="warning-text">{mediaIssue}</p>}
+          {labelPrinting && <p className="table-note">
             Select matching physical paper, actual size / 100%, one driver
             copy, and disable headers and footers. The browser and printer
             driver can override these settings.
-          </p>
-          <div className="button-row">
+          </p>}
+          {labelPrinting && <div className="button-row">
             <button
               type="button"
               className="btn"
@@ -794,7 +797,7 @@ export function LabelAssortmentWorkflow({
                 Cancel preparation
               </button>
             )}
-          </div>
+          </div>}
         </section>
       )}
       {status && <p role="status">{status}</p>}
@@ -843,7 +846,7 @@ export function LabelAssortmentWorkflow({
                 Load selection for re-review
               </button>
             )}
-            {!job.printedAt && (
+            {labelPrinting && !job.printedAt && (
               <button
                 type="button"
                 className="btn secondary"
@@ -853,7 +856,7 @@ export function LabelAssortmentWorkflow({
                 Confirm physically printed
               </button>
             )}
-            {job.printedAt && !job.appliedAt && (
+            {labelPrinting && job.printedAt && !job.appliedAt && (
               <button
                 type="button"
                 className="btn secondary"

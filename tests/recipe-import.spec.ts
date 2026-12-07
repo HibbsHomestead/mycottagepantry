@@ -1,10 +1,138 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import {
   installWorkspaceFixture,
   workspaceFixtureUrl,
 } from './workspace-fixture'
 import { demoData } from '../src/lib/demo'
 import { parseRecipeText } from '../src/lib/recipe-import'
+
+async function openRecipeImport(page: Page, compact: boolean) {
+  const toolbar = page.locator('.catalog-toolbar')
+  if (compact) {
+    await toolbar.getByRole('button', { name: 'Import recipe', exact: true }).click()
+  } else {
+    await toolbar.getByRole('button', { name: 'More recipe actions' }).click()
+    await page.getByRole('menuitem', { name: 'Import recipe', exact: true }).click()
+  }
+}
+
+for (const [width, height, method] of [
+  [390, 844, 'paste'],
+  [768, 1024, 'upload'],
+  [1366, 768, 'paste'],
+] as const) {
+  test(`Recipes toolbar ${method} to review and save at ${width}px`, async ({ browser }, testInfo) => {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      hasTouch: width < 1000,
+      isMobile: width < 1000,
+    })
+    const workspace = demoData()
+    workspace.recipes = []
+    const source = 'Fixture sugar bites\nYield: 2 servings\nIngredients:\n10 g sugar\nInstructions:\n1. Stir the sugar.'
+    const record = {
+      id: 'fixture-import',
+      updatedAt: 'v1',
+      status: 'needs_review',
+      sourceText: source,
+      method: method === 'paste' ? 'Pasted text' : 'File upload',
+      mime: 'text/plain',
+      draft: parseRecipeText(source),
+    }
+    const operations: string[] = []
+    await installWorkspaceFixture(page)
+    await page.route('**/api/**', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.pathname !== '/api/workspace') return route.abort()
+      if (request.method() === 'GET') {
+        return route.fulfill({ json: url.searchParams.has('recipeImports')
+          ? { imports: [] }
+          : { workspace, role: 'Owner', demo: false } })
+      }
+      expect(url.searchParams.has('recipeImports')).toBe(true)
+      if (request.headers()['content-type']?.startsWith('multipart/form-data')) {
+        expect(method).toBe('upload')
+        expect(request.postData()).toContain('fixture-sugar-bites.txt')
+        expect(request.postData()).toContain(source)
+        operations.push('create')
+        return route.fulfill({ json: { imports: [record] } })
+      }
+      const body = request.postDataJSON()
+      operations.push(body.operation)
+      if (body.operation === 'create') {
+        expect(body).toMatchObject({ kind: 'text', text: source })
+        return route.fulfill({ json: { imports: [record] } })
+      }
+      expect(body.operation).toBe('save')
+      expect(body.draft.title).toBe('Fixture sugar bites')
+      return route.fulfill({ json: { import: { ...record, draft: body.draft, updatedAt: 'v2' } } })
+    })
+
+    try {
+      await page.goto(workspaceFixtureUrl('Recipes'))
+      const toolbar = page.locator('.catalog-toolbar')
+      const trigger = toolbar.getByRole('button', { name: 'Import recipe', exact: true })
+      const compact = width < 1000
+      if (compact) {
+        await expect(trigger).toBeVisible()
+        expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      } else {
+        await expect(trigger).toBeHidden()
+      }
+      const screenshot = async (stage: string) => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await page.screenshot({ path: testInfo.outputPath(`${stage}-${width}.png`) })
+      }
+      await screenshot('toolbar')
+      if (compact) await trigger.tap()
+      else await openRecipeImport(page, false)
+      const dialog = page.getByRole('dialog')
+      const body = dialog.locator('.recipe-import-body')
+      const paste = dialog.getByLabel('Recipe text', { exact: true })
+      await expect(paste).toBeEditable()
+      expect((await paste.boundingBox())!.height).toBeGreaterThanOrEqual(180)
+      if (method === 'paste') await paste.fill(source)
+      const review = dialog.getByRole('button', {
+        name: compact ? 'Review recipe' : 'Extract for review', exact: true,
+      })
+      if (compact) await expect(review).toBeInViewport()
+      await screenshot('paste')
+      if (method === 'upload') {
+        await dialog.getByRole('button', { name: 'Upload a recipe file' }).tap()
+        await dialog.getByLabel('Recipe file', { exact: true }).setInputFiles({
+          name: 'fixture-sugar-bites.txt', mimeType: 'text/plain', buffer: Buffer.from(source),
+        })
+        await screenshot('upload')
+      }
+      await review.click()
+      if (compact) await expect(dialog.getByRole('heading', { name: 'Review and save' })).toBeVisible()
+      await expect(dialog.getByRole('article', { name: 'Ingredient 1: sugar' })).toBeAttached()
+      await expect(dialog.getByLabel('Method step 1')).toHaveValue(/Stir the sugar/)
+      expect(await body.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      const save = dialog.getByRole('button', { name: 'Save import draft' })
+      await expect(save).toBeInViewport()
+      await screenshot('review')
+      if (compact) {
+        await dialog.getByRole('button', { name: 'Ingredients', exact: true }).click()
+        await expect(dialog.getByRole('heading', { name: 'Match and review ingredients' })).toBeFocused()
+        await screenshot('ingredients')
+        await body.evaluate((element) => { element.scrollTop = 0 })
+        await dialog.getByRole('button', { name: 'Method steps', exact: true }).click()
+        await expect(dialog.locator('#import-content')).toBeFocused()
+      }
+      await dialog.getByLabel('Method step 1').scrollIntoViewIfNeeded()
+      await screenshot('method')
+      await save.click()
+      await expect(dialog.getByRole('status')).toContainText('Import draft saved')
+      expect(operations).toEqual(['create', 'save'])
+      await dialog.getByRole('button', { name: 'Close recipe import' }).click()
+      if (compact) await expect(trigger).toBeFocused()
+    } finally {
+      await page.close()
+    }
+  })
+}
 
 // Browser interactions use a synthetic API. Durable transactions are tested
 // separately in recipe-import-database.test.ts, never in customer workspaces.
@@ -21,7 +149,7 @@ for (const [width, label] of [
     await installWorkspaceFixture(page)
     // Netlify's dev proxy serves application routes; Vite owns source modules.
     // Keep browser/API origin on 8889 while loading the test-only entry point.
-    await page.route(
+    if (process.env.WORKSPACE_FIXTURE_DIRECT !== '1') await page.route(
       /^http:\/\/localhost:8889\/(?:@|src\/|node_modules\/)/,
       async (route) => {
         const url = new URL(route.request().url())
@@ -153,10 +281,7 @@ for (const [width, label] of [
       return route.fulfill({ json: { workspace, role: 'Owner', demo: false } })
     })
     async function openDraft() {
-      await page
-        .getByRole('button', { name: 'Import recipe', exact: true })
-        .first()
-        .click()
+      await openRecipeImport(page, width <= 820)
       await page.getByRole('button', { name: /Bread import.*Review/ }).click()
     }
     await page.goto(workspaceFixtureUrl('Recipes'), {
@@ -176,7 +301,7 @@ for (const [width, label] of [
       dialog.getByRole('button', { name: 'Approve & create recipe' }),
     ).toBeDisabled()
     await draftButton.click()
-    await expect(dialog.getByRole('alert')).toContainText('401')
+    await expect(dialog.getByRole('alert')).toContainText('Sign in on this site.')
     await expect(
       dialog.getByRole('link', { name: 'Sign in again in a new tab' }),
     ).toHaveAttribute('target', '_blank')
@@ -195,10 +320,7 @@ for (const [width, label] of [
     expect(saves).toBe(1)
     await dialog.getByRole('button', { name: 'Close recipe import' }).click()
     await page.reload({ waitUntil: 'domcontentloaded' })
-    await page
-      .getByRole('button', { name: 'Import recipe', exact: true })
-      .first()
-      .click()
+    await openRecipeImport(page, width <= 820)
     await page
       .getByRole('button', { name: /Bread import edited.*Review/ })
       .click()
@@ -263,7 +385,7 @@ for (const [width, label] of [
     await expect(flour).toContainText('Complete costing · $10.00')
     await expect(flour).toContainText('Uses an existing verified conversion')
     const compactHeight = (await sugar.boundingBox())!.height
-    expect(compactHeight).toBeLessThan(width < 700 ? 600 : 390)
+    expect(compactHeight).toBeLessThan(width <= 820 ? 600 : 390)
     expect(
       await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     ).toBe(true)

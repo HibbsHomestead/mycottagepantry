@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { inventoryQuantity } from '@/lib/inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity'
 import {
   convert,
   isMissingUnitConversion,
@@ -64,7 +64,7 @@ export function IngredientCostCards({
   const onHand =
     i.quantity == null
       ? 'Not recorded'
-      : `${inventoryQuantity(convert(i.quantity, i.unit, display.unit, i.conversions))} ${display.unit}`
+      : `${inventoryQuantity(convertStockBalance(i.quantity, i.unit, display.unit, i.conversions))} ${display.unit}`
   let recipeNote = 'Add a verified conversion to use this recipe unit.'
   try {
     const equivalent = convert(1, recipe, storage, i.conversions)

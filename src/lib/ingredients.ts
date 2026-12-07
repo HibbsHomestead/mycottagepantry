@@ -1,4 +1,5 @@
 import { minimumOrder } from './item-restocking'
+import { convertStockBalance } from './inventory-quantity'
 import { applyPurchaseSetup, validateConversions } from './purchase-setup'
 import { supportsExpiry } from './fabric'
 import { inventoryProductKeys } from './inventory-product'
@@ -88,6 +89,7 @@ export function pantryDisplayUnit(i: Item) {
   }
 }
 export function stockStatus(i: Item) {
+  if (i.trackInventory !== false && Number(i.quantity) < 0) return 'Negative stock'
   const today = new Date().toISOString().slice(0, 10)
   const expires = supportsExpiry(i) && i.expires
   return expires && expires < today
@@ -134,7 +136,7 @@ export function sortIngredients(items: Item[], sort: PantrySort) {
           return null
         return sort.key === 'currentCost'
           ? Number(raw) * convert(1, base, i.unit, i.conversions)
-          : convert(Number(raw), i.unit, base, i.conversions)
+          : convertStockBalance(Number(raw), i.unit, base, i.conversions)
       } catch {
         return null
       }

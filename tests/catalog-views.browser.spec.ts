@@ -227,10 +227,13 @@ for (const width of [390, 1440]) {
         }
       } else {
         for (const action of ['Create recipe', 'Import recipe']) {
-          await page
-            .locator('.catalog-toolbar')
-            .getByRole('button', { name: action, exact: true })
-            .click()
+          const toolbar = page.locator('.catalog-toolbar')
+          if (action === 'Import recipe' && width === 1440) {
+            await toolbar.getByRole('button', { name: 'More recipe actions' }).click()
+            await page.getByRole('menuitem', { name: action, exact: true }).click()
+          } else {
+            await toolbar.getByRole('button', { name: action, exact: true }).click()
+          }
           await expect(page.getByRole('dialog')).toBeVisible()
           await page.getByRole('dialog').getByRole('button', { name: /^(Cancel|Close)$/ }).last().click()
           await expect(page.getByRole('dialog')).toHaveCount(0)

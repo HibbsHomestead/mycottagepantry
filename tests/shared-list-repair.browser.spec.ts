@@ -123,13 +123,18 @@ for (const [width, height] of [
         page.getByRole('region', { name: 'Recipes table' }),
       ).toBeVisible()
       await screenshot('recipe-table')
+      const importButton = page.locator('.catalog-toolbar').getByRole('button', { name: 'Import recipe' })
+      if (width <= 820) await expect(importButton).toBeVisible()
+      else await expect(importButton).toBeHidden()
       await page.getByRole('button', { name: 'More recipe actions' }).click()
       for (const label of [
         'Create compound/prep recipe',
-        'Import recipe',
         'Export recipes',
       ])
         await expect(page.getByRole('menuitem', { name: label })).toBeVisible()
+      const importMenuItem = page.getByRole('menuitem', { name: 'Import recipe' })
+      if (width <= 820) await expect(importMenuItem).toBeHidden()
+      else await expect(importMenuItem).toBeVisible()
       await screenshot('recipe-create-menu')
 
       await page.goto(workspaceFixtureUrl('Inventory/Ingredients'))

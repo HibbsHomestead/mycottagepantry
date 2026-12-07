@@ -1,4 +1,4 @@
-import type { Item, Workspace } from './domain'
+import { effectiveProductionSupplies, effectiveRecipeLines, isMixedPack, type Item, type Workspace } from './domain'
 import { productionDefinition } from './production'
 import {
   activeBasketAssignments,
@@ -14,10 +14,50 @@ import { workflowOf } from './product-workflows'
 function productionWasReversed(state: Workspace, run: Item, line: Item) {
   return state.ledger?.some(
     (entry) =>
-      entry.type === 'production_reversal' &&
+      ['production_reversal', 'basket_reversal'].includes(entry.type) &&
       entry.batchId === run.id &&
       entry.productionLineId === line.id,
   )
+}
+
+export const inRunBasket = (line: Item) => line.basketMode === 'in-run'
+
+function withInlinePrep(definition: Item, state: Workspace) {
+  const inputs = new Map<string, Item>(definition.ingredients.map((item: Item) => [item.id, item]))
+  const recipes = new Map<string, Item>()
+  const visit = (item: Item, path: string[]) => {
+    if (!item.compoundRecipeId) return
+    const recipe = state.recipes.find((entry) => entry.id === item.compoundRecipeId)
+    if (!recipe || path.includes(recipe.id)) throw new Error(`${item.name}: review the linked prep recipe.`)
+    const pin = (entry: Item) => {
+      if (recipes.has(entry.id)) return
+      recipes.set(entry.id, entry)
+      const base = state.recipes.find((source) => source.id === entry.baseRecipeId)
+      if (base) pin(base)
+    }
+    pin(recipe)
+    for (const input of [...effectiveRecipeLines(recipe, state.recipes), ...effectiveProductionSupplies(recipe, state.recipes)]) {
+      const raw = state.ingredients.find((entry) => entry.id === input.ingredientId)
+      if (!raw) throw new Error(`${item.name}: a prep ingredient is unavailable.`)
+      inputs.set(raw.id, raw)
+      if (!input.prepared) visit(raw, [...path, recipe.id])
+    }
+  }
+  for (const item of definition.ingredients) visit(item, [])
+  return { ...definition, ingredients: structuredClone([...inputs.values()]), basketPrepRecipes: structuredClone([...recipes.values()]) }
+}
+
+export function defaultBasketCoverage(line: Item, state: Workspace, parentId: string, preceding: Item[] = []) {
+  if (line.definition?.product?.workflow !== 'kit' || isMixedPack(line.definition.product)) return line
+  const basketPlan = Object.fromEntries(basketProduction(line, state, parentId).map((row) => {
+    const choices = preceding.map((entry) => entry.basketPlan?.[row.component.productId] || {})
+    const priorLinks = choices.reduce((sum, choice) => sum + Number(choice.linked || 0), 0)
+    const priorStock = choices.reduce((sum, choice) => sum + Number(choice.stock || 0), 0)
+    const linked = Math.min(row.required, Math.max(0, row.pending + row.posted - priorLinks))
+    const stock = Math.min(row.required - linked, Math.floor(Math.max(0, row.eligible - priorStock - Math.min(priorLinks, row.posted))), row.allocated || (line.basketPlan ? 0 : row.required))
+    return [row.component.productId, { stock, linked, inRun: row.resale ? 0 : row.required - linked - stock }]
+  }))
+  return { ...line, basketMode: 'in-run', basketPlan, basketParentId: parentId }
 }
 
 export function finishedBasketClaims(
@@ -33,14 +73,14 @@ export function finishedBasketClaims(
       run.status === 'completed'
     )
       return total
-    const basket = productionRunLines(run).find((line) =>
+    const baskets = productionRunLines(run).filter((line) =>
       line.definition?.components?.some(
         (component: Item) => component.productId === productId,
       ),
     )
-    if (!basket) return total
+    if (!baskets.length) return total
     openBaskets.add(run.id)
-    return total + Number(basket.basketPlan?.[productId]?.stock || 0)
+    return total + baskets.reduce((sum, basket) => sum + Number(basket.basketPlan?.[productId]?.stock || 0), 0)
   }, 0)
   const openEvents = (state.events || []).filter(
     (event) => !['Completed', 'Cancelled'].includes(event.status),
@@ -154,14 +194,31 @@ export function basketProduction(
     const choice = line.basketPlan?.[component.productId] || {}
     const allocated = Number(choice.stock || 0)
     const sources = basketSources(state, parentId, component.productId)
-    const posted = sources.reduce((sum, source) => sum + source.posted, 0)
-    const pending = sources.reduce((sum, source) => sum + source.pending, 0)
-    const unplanned = Math.max(0, required - allocated - posted - pending)
+    const modern = inRunBasket(line)
+    const inRun = modern ? Number(choice.inRun || 0) : 0
+    const linked = Number(choice.linked || 0)
+    const siblings = productionRunLines(state.batches.find((run) => run.id === parentId))
+    const preceding = siblings.slice(0, Math.max(0, siblings.findIndex((entry) => entry.id === line.id)))
+    const priorStock = modern ? preceding.reduce((sum, sibling) => sum + Number(sibling.basketPlan?.[component.productId]?.stock || 0), 0) : 0
+    let priorLinked = modern ? preceding.reduce((sum, sibling) => sum + Number(sibling.basketPlan?.[component.productId]?.linked || 0), 0) : 0
+    let remainingLink = modern ? linked : Infinity
+    const assignedSources = sources.flatMap((source) => {
+      const capacity = source.posted + source.pending
+      const skipped = Math.min(priorLinked, capacity)
+      priorLinked -= skipped
+      const assigned = Math.min(remainingLink, capacity - skipped)
+      remainingLink -= assigned
+      if (!modern) return [source]
+      return assigned > 0 ? [{ ...source, assigned, posted: source.posted ? assigned : 0, pending: source.pending ? assigned : 0 }] : []
+    })
+    const posted = assignedSources.reduce((sum, source) => sum + source.posted, 0)
+    const pending = assignedSources.reduce((sum, source) => sum + source.pending, 0)
+    const unplanned = Math.max(0, required - allocated - posted - pending - inRun)
     const packingRequired =
       Number(component.quantity) *
       (Number(line.output || line.quantity || 0) + Number(line.waste || 0))
-    const ready = Math.min(
-      eligible,
+    const physicalReady = Math.min(
+      Math.max(0, eligible - priorStock - (modern ? eligibleLinkBefore(sources, preceding, component.productId) : 0)),
       line.basketPlan ? allocated + posted : eligible,
     )
     const resale = !!item && workflowOf(item) === 'resale'
@@ -169,7 +226,7 @@ export function basketProduction(
     let candidate: Item | undefined
     let setup = ''
     let shortages: string[] = []
-    if (!resale && unplanned > 0) {
+    if (!resale && (modern ? inRun > 0 : unplanned > 0)) {
       try {
         if (
           !item ||
@@ -186,7 +243,10 @@ export function basketProduction(
                 verified: true,
               }
             : {}
-        const definition = productionDefinition(item, state, mapping)
+        const currentDefinition = () => productionDefinition(item, state, mapping)
+        const definition = modern
+          ? line.basketProductionDefinitions?.[component.productId] || withInlinePrep(currentDefinition(), state)
+          : currentDefinition()
         const batch = definition.recipe
           ? Number(definition.recipe.yield) /
             Number(definition.product.unitsPerPackage)
@@ -195,7 +255,7 @@ export function basketProduction(
           throw new Error(
             'A whole batch does not yield a whole number of selling packages. Use scaled production or review the package size.',
           )
-        const quantity = choice.wholeBatch
+        const quantity = modern ? inRun : choice.wholeBatch
           ? Math.ceil(unplanned / batch) * batch
           : unplanned
         requirementCandidate = {
@@ -228,11 +288,14 @@ export function basketProduction(
       stock,
       eligible,
       allocated,
-      sources,
+      sources: assignedSources,
       posted,
       pending,
       unplanned,
-      ready,
+      ready: physicalReady + (modern && candidate ? Math.max(0, Math.min(inRun, packingRequired - allocated - linked)) : 0),
+      physicalReady,
+      inRun,
+      linked,
       resale,
       requirementCandidate,
       candidate,
@@ -241,6 +304,35 @@ export function basketProduction(
       choice,
     }
   })
+}
+
+function eligibleLinkBefore(sources: ReturnType<typeof basketSources>, preceding: Item[], productId: string) {
+  let left = preceding.reduce((sum, line) => sum + Number(line.basketPlan?.[productId]?.linked || 0), 0)
+  return sources.reduce((total, source) => {
+    const count = Math.min(left, source.posted + source.pending)
+    left -= count
+    return total + Math.min(count, source.posted)
+  }, 0)
+}
+
+export function basketOwnedWork(lines: Item[], state: Workspace, parentId: string) {
+  return lines.flatMap((line) => inRunBasket(line)
+    ? basketProduction(line, state, parentId).flatMap((row) => row.candidate && row.inRun
+      ? [{ basketLineId: line.id, row, line: row.candidate }]
+      : [])
+    : [])
+}
+
+export function basketOutputState(lines: Item[], state: Workspace, parentId: string) {
+  const work = basketOwnedWork(lines, state, parentId)
+  if (!work.length) return state
+  return { ...state, products: state.products.map((item) => {
+    const owned = work.filter((entry) => entry.line.productId === item.id)
+    if (!owned.length) return item
+    const quantity = owned.reduce((sum, entry) => sum + entry.line.quantity, 0)
+    const cost = owned.reduce((sum, entry) => sum + combinedProductionRequirements([entry.line], state).total, 0)
+    return { ...item, quantity: Number(item.quantity || 0) + quantity, cost: (Number(item.quantity || 0) * Number(item.cost || 0) + cost) / (Number(item.quantity || 0) + quantity), stockCostKnown: true }
+  }) }
 }
 
 export function basketAllocationIssues(
@@ -252,10 +344,12 @@ export function basketAllocationIssues(
     !line.basketPlan
       ? []
       : basketProduction(line, state, parentId)
-          .filter((entry) => entry.ready < entry.packingRequired)
-          .map(
-            (entry) =>
-              `${entry.name}: ${entry.packingRequired - entry.ready} more packages needed. Finish a linked run or allocate available stock.`,
-          ),
+          .flatMap((entry) => {
+            if (inRunBasket(line) && entry.inRun && !entry.candidate) return [`${entry.name}: ${entry.setup || 'review component setup'}`]
+            if (inRunBasket(line) && entry.pending) return [`${entry.name}: waiting for linked output to post (${entry.pending} packages).`]
+            return entry.ready < entry.packingRequired
+              ? [`${entry.name}: ${entry.packingRequired - entry.ready} more packages needed. Finish a linked run or allocate available stock.`]
+              : []
+          }),
   )
 }

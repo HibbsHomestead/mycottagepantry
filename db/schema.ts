@@ -62,7 +62,10 @@ export const ingredients = pgTable(
     quantity: numeric({ precision: 20, scale: 8 }).notNull().default('0'),
     cost: numeric({ precision: 20, scale: 8 }).notNull().default('0'),
   },
-  (t) => [uniqueIndex('ingredients_org_id').on(t.businessId, t.id)],
+  (t) => [
+    uniqueIndex('ingredients_org_id').on(t.businessId, t.id),
+    check('basket_scoped_stock_deficit', sql`${t.quantity} >= 0 OR COALESCE(${t.data}->>'basketStockDeficit', '') = 'true'`),
+  ],
 )
 export const inventoryCounts = orgTable('inventory_counts')
 export const groceryLists = orgTable('grocery_lists')

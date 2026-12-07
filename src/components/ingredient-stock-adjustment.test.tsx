@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WorkspaceApp } from './workspace-app'
@@ -95,13 +95,9 @@ it.each(['each', 'g'])(
       expect(screen.queryByText('Opening your oven…')).not.toBeInTheDocument(),
     )
     async function openAdjustment() {
-      await user.click(
-        screen.getByRole('button', {
-          name: 'Actions for Applesauce test cups',
-        }),
-      )
-      await user.click(
-        screen.getByRole('menuitem', { name: 'Adjust / record waste' }),
+      fireEvent.click(
+        within(screen.getByRole('article', { name: 'Applesauce test cups' }))
+          .getByRole('button', { name: 'Adjust / record waste' }),
       )
       return within(screen.getByRole('dialog'))
     }

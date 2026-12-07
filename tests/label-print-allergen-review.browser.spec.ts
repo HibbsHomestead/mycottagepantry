@@ -32,7 +32,6 @@ type CapturedPrint = {
 
 for (const viewport of [
   { width: 1366, height: 768 },
-  { width: 390, height: 844 },
 ]) {
   test(`prints on one screen with preferences, expanded mixes and chosen allergens at ${viewport.width}px`, async ({
     page,

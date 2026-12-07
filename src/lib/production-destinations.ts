@@ -50,7 +50,7 @@ export function marketOutput(
     explicit.reduce((sum, entry) => sum + entry.quantity, 0)
   const planned = Number(line.quantity || 0)
   const actual =
-    run.status === 'completed'
+    run.status === 'completed' && !state.ledger?.some((entry) => entry.type === 'basket_reversal' && entry.batchId === run.id)
       ? Number(line.actualYield ?? line.output ?? 0)
       : 0
   const allocated = explicit.reduce(
@@ -143,7 +143,8 @@ export function validateBasketAssignments(
       )
     seen.add(entry.runId)
     const previousTarget = targets.find((run) => run.id === entry.runId)
-    const managed = productionRunLines(previousTarget).find((line) => line.basketPlan)
+    const basketLines = productionRunLines(previousTarget).filter((line) => line.basketPlan)
+    const managed = basketLines[0]
     if (managed && !wasAssigned) {
       const component = managed.definition.components.find((item: Item) => item.productId === input.productId)
       const other = state.batches.filter((run) => activeProduction(run)).flatMap((run) => productionRunLines(run).flatMap((line) => {
@@ -155,7 +156,10 @@ export function validateBasketAssignments(
         const preceding = allocations.slice(0, index).reduce((sum, entry) => sum + entry.quantity, 0)
         return [run.status === 'completed' ? Math.min(assignment, Math.max(0, Number(line.actualYield ?? line.output ?? 0) - preceding)) : assignment]
       })).reduce((sum, value) => sum + value, 0)
-      if (!component || other + count + Number(managed.basketPlan[input.productId]?.stock || 0) > Number(component.quantity) * Number(managed.quantity))
+      const capacity = managed.basketMode === 'in-run'
+        ? basketLines.reduce((sum, line) => sum + Number(line.basketPlan[input.productId]?.linked || 0), 0)
+        : Number(component?.quantity || 0) * Number(managed.quantity) - Number(managed.basketPlan[input.productId]?.stock || 0)
+      if (other + count > capacity)
         throw new Error(`${managed.name}: assignments exceed unmet basket demand.`)
     }
     return { runId: entry.runId as string, quantity: count }

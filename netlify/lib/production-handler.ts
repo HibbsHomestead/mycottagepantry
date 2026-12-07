@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { basketAllocationIssues, basketProduction, basketSources } from '../../src/lib/basket-production'
-import { basketChecklist, basketChecklistIssues, basketDefinitionChanged, checklistStages, updatedBasketChecklist, type ChecklistStage } from '../../src/lib/production-checklist'
+import { basketAllocationIssues, basketOwnedWork, basketProduction, basketSources, inRunBasket } from '../../src/lib/basket-production'
+import { basketChecklist, basketChecklistIssues, basketDefinitionChanged, checklistStages, postedBasketChecklist, updatedBasketChecklist, type ChecklistStage } from '../../src/lib/production-checklist'
 import { productionOrderInvoices, validateBasketAssignments } from '../../src/lib/production-destinations'
 import {
   convert,
@@ -24,7 +24,7 @@ import {
 } from '../../src/lib/production-run'
 import { workflowOf } from '../../src/lib/product-workflows'
 import { finishedMovement } from './product-workflow-handler'
-import { planPrepUsage } from '../../src/lib/stock-prep'
+import { activePrepLots, planPrepUsage } from '../../src/lib/stock-prep'
 import { applyPrepUsage } from './stock-prep-handler'
 
 type Context = {
@@ -35,6 +35,12 @@ type Context = {
   audit: (name: string, detail: string) => Promise<void>
   assertProductAccess?: (product: Item) => void
   authorizePreparedWrite?: (id: string) => void
+  allowBasketDeficit?: (id: string) => void
+  basketPreview?: (preview: { token: string; movements: Item[] }) => void
+  basketDeficit?: boolean
+  basketCostBasis?: Map<string, number>
+  basketComponentTrace?: Map<string, { made: number; fromStock: number; inRunBatchId?: string; linked: { runId: string; lineId: string; name: string; quantity: number }[] }>
+  canOverrideBasket?: boolean
 }
 const digest = (data: unknown) =>
   createHash('sha256').update(JSON.stringify(data)).digest('hex')
@@ -272,6 +278,7 @@ async function handleSingleProduction(
   d.ingredients = d.ingredients.map((i: Item) => {
     const current = state.ingredients.find((item) => item.id === i.id)
     if (!current) throw new Error(`${i.name}: input unavailable.`)
+    if (d.basketPrepRecipes && i.compoundRecipeId) return i
     if (current.needsCostSetup || current.cost == null || current.cost === '')
       throw new Error(`${i.name}: stock cost is incomplete.`)
     return {
@@ -343,7 +350,8 @@ async function handleSingleProduction(
         : convert(line.quantity, line.unit, item.unit, item.conversions)
     if (line.kind === 'product' && item.stockCostKnown !== true)
       throw new Error(`${line.name}: produce or receive finished stock first.`)
-    if (line.tracked && Number(item.quantity) + 1e-8 < quantity)
+    const allowDeficit = ctx.basketDeficit && line.kind === 'ingredient' && !line.source.prepared && !activePrepLots(state.lots || [], item.id).length
+    if (line.tracked && Number(item.quantity) + 1e-8 < quantity && !allowDeficit)
       throw new Error(
         `${line.name}: insufficient stock. Produce or receive stock separately.`,
       )
@@ -352,7 +360,8 @@ async function handleSingleProduction(
     const prepared = line.tracked && line.kind === 'ingredient'
       ? planPrepUsage(item, state.lots, quantity, data.prepSources?.[item.id], line.source.prepared)
       : undefined
-    const unitCost = prepared?.unitCost ?? number(item.cost, 'Stock unit cost')
+    const customBasis = line.kind === 'product' ? ctx.basketCostBasis?.get(item.id) : undefined
+    const unitCost = prepared?.unitCost ?? customBasis ?? number(item.cost, 'Stock unit cost')
     const amount = prepared?.cost ?? quantity * unitCost
     const supplyAmount = Number(line.supplyQuantity || 0) * unitCost
     const hasAllocations = ['supplyQuantity', 'packagingQuantity', 'ingredientQuantity'].some(key => Object.hasOwn(line, key))
@@ -385,17 +394,25 @@ async function handleSingleProduction(
       cost: amount,
     })
     if (!line.tracked) continue
-    if (line.kind === 'product')
+    if (line.kind === 'product') {
+      const remainingValue = Number(item.quantity) * Number(item.cost) - amount
+      if (customBasis !== undefined && remainingValue < -0.000001) throw new Error(`${item.name}: review finished stock valuation.`)
       await finishedMovement(ctx, item, movementId, -line.quantity, -amount, {
         type: 'assembly_consumption',
         batchId: existing.id,
         sourceId: existing.id,
         reason: reason || (isMixedPack(d.product) ? 'Mixed-pack assembly' : 'Basket assembly'),
+        ...(ctx.basketComponentTrace?.has(item.id) ? { componentSources: ctx.basketComponentTrace.get(item.id) } : {}),
       })
-    else {
+      if (customBasis !== undefined && item.quantity > 0) {
+        item.cost = Math.max(0, remainingValue) / item.quantity
+        await save('products', item)
+      }
+    } else {
       if (prepared) await applyPrepUsage(ctx, item, prepared)
       else {
-        item.quantity = Math.max(0, item.quantity - quantity)
+        item.quantity = allowDeficit ? item.quantity - quantity : Math.max(0, item.quantity - quantity)
+        if (item.quantity < 0) ctx.allowBasketDeficit?.(item.id)
         await save('ingredients', item)
       }
       await save('ledger', {
@@ -495,6 +512,7 @@ async function handleSingleProduction(
     actualYield: result.output,
     waste: result.waste,
     wasteReason: reason,
+    basketPrep: 'basketPrep' in result ? result.basketPrep : undefined,
     usage,
     historicalCost: total,
     costSnapshot: snapshot,
@@ -504,6 +522,189 @@ async function handleSingleProduction(
     'Production completed',
     `${existing.name}: ${result.output} packages`,
   )
+  return true
+}
+
+function basketOverride(run: Item, data: Item, ctx: Context, posted: boolean) {
+  const lines = productionRunLines(run)
+  if (!ctx.canOverrideBasket || !lines.length || lines.some((line) => line.definition?.product?.workflow !== 'kit'))
+    throw new Error('An owner or manager must approve an assembly override.')
+  const event = ctx.state.events.find((entry) => entry.id === run.eventId)
+  const eventDate = event?.endDate || event?.date || event?.startDate || run.dueDate || run.date
+  if ((!eventDate || eventDate >= ctx.today) && data.fulfilledOutside !== true)
+    throw new Error('The event must be past, or confirm it was fulfilled outside the app.')
+  const reason = String((posted ? data.overrideReason : data.reason) || '').trim()
+  if (!reason || reason.length > 2000) throw new Error('Enter an override reason (up to 2,000 characters).')
+  return {
+    reason, posted, fulfilledOutside: data.fulfilledOutside === true, actor: ctx.actor,
+    prior: { status: run.status, revision: run.revision, eventDate, lines: lines.map((line) => ({ id: line.id, quantity: line.quantity, output: line.output, checklist: line.checklist })) },
+  }
+}
+
+async function closeBasketWithoutPosting(run: Item, data: Item, ctx: Context) {
+  const override = basketOverride(run, data, ctx, false)
+  for (const line of productionRunLines(run)) {
+    const product = ctx.state.products.find((entry) => entry.id === line.productId)
+    if (product) ctx.assertProductAccess?.(product)
+  }
+  const at = new Date().toISOString()
+  await ctx.save('batches', {
+    ...run, status: 'completed', revision: Number(run.revision) + 1,
+    actualYield: 0, historicalCost: null, lines: productionRunLines(run).map((line) => ({ ...line, actualYield: 0 })),
+    completedAt: at, finalizedBy: ctx.actor, basketOverride: { ...override, at },
+    auditTrail: [...(run.auditTrail || []), { ...override, event: 'Finalized without posting stock', at }],
+  })
+  await ctx.audit('Basket finalized without posting', `${run.name}: ${override.reason}`)
+  return true
+}
+
+const stockSnapshot = (item: Item) => ({
+  quantity: Number(item.quantity || 0), cost: Number(item.cost || 0), unit: item.unit,
+  stockCostKnown: item.stockCostKnown, foodStockEnabled: item.foodStockEnabled, stockOutputBasis: item.stockOutputBasis,
+})
+
+async function postManagedBasket(
+  run: Item, data: Item, ctx: Context, action: string, completionHash: string, override?: ReturnType<typeof basketOverride>,
+) {
+  const lines = productionRunLines(run)
+  if (!lines.length || lines.some((line) => line.definition?.product?.workflow !== 'kit')) throw new Error('Choose an assembly run.')
+  const sourceState = ctx.state
+  const work = basketOwnedWork(lines, sourceState, run.id)
+  const state = structuredClone(sourceState)
+  const writes: { table: string; item: Item }[] = []
+  const completed: Item[] = []
+  const components: Item[] = []
+  const deficits = new Set<string>()
+  const apply = async (line: Item, key: string, result: Item[], extra: Partial<Context> = {}) => {
+    const childId = 'line-' + digest([run.id, key]).slice(0, 40)
+    const child = { ...run, ...line, id: childId, status: 'scheduled', productionVersion: 1, lines: undefined } as Item
+    await handleSingleProduction('productionComplete', 'batches', { ...line, id: childId } as Item, {
+      ...ctx, ...extra, state: { ...state, batches: [...state.batches, child] },
+      allowBasketDeficit: (id) => { deficits.add(id) },
+      authorizePreparedWrite: undefined,
+      audit: async () => {},
+      save: async (table, item) => {
+        if (table === 'batches') result.push({ ...line, ...item, id: key, batchPostingId: childId, runId: run.id, lines: undefined })
+        else writes.push({ table, item: structuredClone({ ...item,
+          ...(['ledger', 'batch_usage'].includes(table) ? { batchId: run.id, productionLineId: key } : {}),
+          ...(['ledger', 'journals'].includes(table) ? { sourceId: run.id, productionLineId: key } : {}),
+        }) })
+      },
+    })
+  }
+  for (const entry of work) {
+    const product = sourceState.products.find((item) => item.id === entry.line.productId)
+    if (!product || product.archived) throw new Error('A component is no longer active. Review coverage.')
+    ctx.assertProductAccess?.(product)
+    const key = 'component-' + digest([entry.basketLineId, entry.line.productId]).slice(0, 32)
+    await apply({ ...entry.line, output: entry.line.quantity, basketLineId: entry.basketLineId }, key, components, { basketDeficit: true })
+  }
+  for (const line of lines) {
+    const rows = basketProduction(line, sourceState, run.id)
+    const basis = new Map<string, number>()
+    const trace: NonNullable<Context['basketComponentTrace']> = new Map()
+    for (const row of rows) {
+      const own = components.find((component) => component.basketLineId === line.id && component.productId === row.component.productId)
+      if (!row.packingRequired) continue
+      const made = Math.min(Number(own?.actualYield || 0), Math.max(0, row.packingRequired - row.allocated - row.linked))
+      const stock = row.packingRequired - made
+      let remainingLink = Math.max(0, stock - row.allocated)
+      const linked = row.sources.flatMap((source) => {
+        const quantity = Math.min(remainingLink, source.posted)
+        remainingLink -= quantity
+        return quantity ? [{ runId: source.run.id, lineId: source.line.id, name: source.run.name, quantity }] : []
+      })
+      trace.set(row.component.productId, { made, fromStock: stock - linked.reduce((sum, source) => sum + source.quantity, 0), inRunBatchId: own?.batchPostingId, linked })
+      if (inRunBasket(line)) {
+        if (stock > 0 && row.item?.stockCostKnown !== true) throw new Error(`${row.name}: recorded finished stock cost is required.`)
+        basis.set(row.component.productId, (made * Number(own?.costSnapshot.perPackage || 0) + stock * Number(row.item?.cost || 0)) / row.packingRequired)
+      }
+    }
+    await apply({ ...line, checklist: postedBasketChecklist(line, sourceState), componentBatchIds: components.filter((entry) => entry.basketLineId === line.id).map((entry) => entry.batchPostingId), linkedComponentBatches: [...trace.values()].flatMap((entry) => entry.linked), componentTrace: Object.fromEntries(trace) }, line.id, completed, { basketCostBasis: basis, basketComponentTrace: trace, basketDeficit: inRunBasket(line) })
+  }
+  const movements = writes.filter(({ table }) => table === 'ledger').map(({ item }) => item)
+  const balances = [...new Map(movements.map((movement) => {
+    const table = movement.ingredientId ? 'ingredients' : 'products'
+    const id = movement.ingredientId || movement.productId
+    const before = stockSnapshot(sourceState[table].find((item) => item.id === id)!)
+    const after = stockSnapshot(state[table].find((item) => item.id === id)!)
+    return [`${table}:${id}`, { table, id, before, after }]
+  })).values()]
+  const summary = movements.map((item) => ({ id: item.id, name: item.name, type: item.type, unit: item.unit, quantity: item.quantity, amount: item.amount, productId: item.productId, ingredientId: item.ingredientId, productionLineId: item.productionLineId }))
+  const token = digest([run.id, run.revision, ctx.today, summary, balances, override])
+  if (action === 'productionBasketPreview') {
+    if (!ctx.basketPreview) throw new Error('Movement review is unavailable.')
+    ctx.basketPreview({ token, movements: summary.map((item) => ({ ...item, resultingQuantity: balances.find((balance) => balance.id === (item.productId || item.ingredientId) && balance.table === (item.ingredientId ? 'ingredients' : 'products'))?.after.quantity })) })
+    return true
+  }
+  if (data.previewToken !== token) throw new Error('Preview the current stock movements and confirm them before posting.')
+  for (const { table, item } of writes) {
+    if (table === 'ingredients' && item.quantity < 0 && deficits.has(item.id)) ctx.allowBasketDeficit?.(item.id)
+    if (table === 'ingredients' && state.lots?.some((lot) => lot.kind === 'ingredient_prep' && lot.ingredientId === item.id)) ctx.authorizePreparedWrite?.(item.id)
+    if (table === 'lots') Object.assign(ctx.state.lots.find((lot) => lot.id === item.id)!, item)
+    await ctx.save(table, item)
+  }
+  const at = new Date().toISOString()
+  await ctx.save('batches', {
+    ...run, lines: completed, componentBatches: components, status: 'completed', completionHash, completedAt: at,
+    revision: Number(run.revision) + 1, finalizedBy: ctx.actor,
+    basketOverride: override && { ...override, at },
+    basketPosting: { movementIds: movements.map((entry) => entry.id), journalIds: writes.filter(({ table }) => table === 'journals').map(({ item }) => item.id), balances, usesLots: writes.some(({ table }) => table === 'lots') },
+    historicalCost: completed.reduce((sum, line) => sum + line.historicalCost, 0),
+    actualYield: completed.reduce((sum, line) => sum + line.actualYield, 0),
+    usage: [...components, ...completed].flatMap((line) => line.usage.map((entry: Item) => ({ ...entry, productionLineId: line.id }))),
+    auditTrail: [...(run.auditTrail || []), { ...override, event: override ? 'Override: output recorded and posted' : 'Basket output recorded and posted', at, actor: ctx.actor, revision: Number(run.revision) + 1 }],
+  })
+  await ctx.audit('Basket output posted', `${run.name}${override ? ': ' + override.reason : ''}`)
+  return true
+}
+
+async function reverseBasketPosting(run: Item, data: Item, ctx: Context) {
+  if (!ctx.canOverrideBasket) throw new Error('An owner or manager must approve a reversal.')
+  const reason = String(data.reason || '').trim()
+  if (!reason || reason.length > 2000) throw new Error('Enter a reversal reason (up to 2,000 characters).')
+  const posting = run.basketPosting
+  const originalIds = new Set<string>(posting.movementIds)
+  const entries = posting.movementIds.map((id: string) => ctx.state.ledger.find((entry) => entry.id === id)) as (Item | undefined)[]
+  const prior = ctx.state.ledger.find((entry) => entry.batchId === run.id && entry.type === 'basket_reversal')
+  if (prior) {
+    if (prior.reason !== reason) throw new Error('This output has already been reversed with a different reason.')
+    return true
+  }
+  if (entries.some((entry) => !entry) || posting.usesLots) throw new Error('This posting needs linked stock corrections because it used prepared lots or has missing movements.')
+  for (const balance of posting.balances) {
+    const item = ctx.state[balance.table].find((entry) => entry.id === balance.id)
+    const reference = balance.table === 'ingredients' ? 'ingredientId' : 'productId'
+    const original = (entries as Item[]).filter((entry) => entry[reference] === balance.id)
+    const stamp = (entry: Item) => String(entry.addedAt || entry.occurredAt || '')
+    const last = original.reduce((latest, entry) => stamp(entry) > latest ? stamp(entry) : latest, '')
+    if (!item || item.unit !== balance.after.unit || Math.abs(Number(item.quantity) - balance.after.quantity) > 1e-8 || Math.abs(Number(item.cost) - balance.after.cost) > 1e-8 || ctx.state.ledger.some((entry) => !originalIds.has(entry.id) && entry[reference] === balance.id && stamp(entry) >= last))
+      throw new Error('Inventory moved or changed after this posting. Resolve downstream movements before reversing it.')
+    if (balance.table === 'products') ctx.assertProductAccess?.(item)
+    const restored = { ...item, ...balance.before }
+    if (balance.table === 'products' && balance.after.stockCostKnown === true) {
+      restored.stockCostKnown = true
+      restored.foodStockEnabled = balance.after.foodStockEnabled
+    }
+    if (balance.table === 'ingredients' && restored.quantity < 0) ctx.allowBasketDeficit?.(item.id)
+    await ctx.save(balance.table, restored)
+  }
+  for (const entry of (entries as Item[]).reverse()) await ctx.save('ledger', {
+    id: 'basket-reverse-' + digest(entry.id).slice(0, 40), name: entry.name, type: 'basket_reversal',
+    batchId: run.id, sourceId: run.id, productionLineId: entry.productionLineId, originalMovementId: entry.id,
+    originalMovementType: entry.type,
+    ingredientId: entry.ingredientId, productId: entry.productId, unit: entry.unit,
+    quantity: -Number(entry.quantity), amount: -Number(entry.amount), reason, date: ctx.today,
+  })
+  for (const id of posting.journalIds) {
+    const original = ctx.state.journals.find((entry) => entry.id === id)
+    if (!original) throw new Error('An original journal is missing. Review this correction.')
+    await ctx.save('journals', { id: 'basket-reverse-' + digest(id).slice(0, 40), name: `${run.name} reversal`, originalJournalId: id,
+      sourceId: run.id, reason, status: 'posted', date: ctx.today,
+      lines: original.lines.map((line: Item) => ({ ...line, debit: line.credit, credit: line.debit })),
+    })
+  }
+  await ctx.audit('Basket posting reversed', `${run.name}: ${reason}`)
   return true
 }
 
@@ -526,6 +727,8 @@ export async function handleProduction(
       'productionReverse',
       'productionRecordActuals',
       'productionChecklist',
+      'productionBasketPreview',
+      'productionBasketClose',
     ].includes(action)
   )
     return false
@@ -536,7 +739,7 @@ export async function handleProduction(
   const revision = Number(existing?.revision || 0)
   const planHash = action === 'productionSave' && data.planContents === true ? digest(data) : undefined
   if (planHash && existing?.basketPlanHash === planHash && revision === Number(data.expectedRevision) + 1) return true
-  const completionHash = digest(['finalize', data.expectedRevision])
+  const completionHash = data.previewToken ? digest(['basket-post', data.expectedRevision, data.previewToken]) : digest(['finalize', data.expectedRevision])
   if (action === 'productionComplete' && existing?.status === 'completed') {
     if (existing.completionHash === completionHash) return true
     throw new Error(
@@ -544,6 +747,7 @@ export async function handleProduction(
     )
   }
   if (action === 'productionReverse') {
+    if (existing?.basketPosting) return reverseBasketPosting(existing, data, ctx)
     if (
       !existing ||
       existing.status !== 'completed' ||
@@ -587,6 +791,7 @@ export async function handleProduction(
     return true
   }
   if (existing && ['completed', 'canceled'].includes(existing.status)) {
+    if (action === 'productionBasketClose' && existing.basketOverride?.reason === String(data.reason || '').trim() && existing.basketOverride?.prior.revision === data.expectedRevision && existing.basketOverride?.posted === false) return true
     if (action === 'productionCancel' && existing.status === 'canceled')
       return true
     throw new Error('Finalized or cancelled runs are read-only.')
@@ -732,17 +937,37 @@ export async function handleProduction(
         basketAssignments: validateBasketAssignments({ ...input, basketAssignments: input.basketAssignments ?? prior?.basketAssignments }, quantity, data.id, ctx.state),
         ...actual,
         note: String(input.note || '').slice(0, 2000),
-        ...(workflowOf(product) === 'kit' && (prior?.basketPlan || data.planContents === true) ? { basketParentId: data.id, basketPlan: data.planContents === true ? input.basketPlan || {} : prior?.basketPlan } : {}),
+        ...(workflowOf(product) === 'kit' && (prior?.basketPlan || data.planContents === true) ? {
+          basketParentId: data.id,
+          basketMode: !isMixedPack(product) && (prior?.basketMode === 'in-run' || (data.planContents === true && input.basketMode === 'in-run')) ? 'in-run' : undefined,
+          basketPlan: data.planContents === true ? input.basketPlan || {} : prior?.basketPlan,
+          basketProductionDefinitions: data.planContents === true ? undefined : prior?.basketProductionDefinitions,
+        } : {}),
       }
     })
-    const managedBasket = lines.find((line) => line.basketPlan)
-    if (managedBasket && (lines.length !== 1 || !managedBasket.definition))
+    const managedBaskets = lines.filter((line) => line.basketPlan)
+    const managedBasket = managedBaskets[0]
+    if (managedBasket && (managedBaskets.some((line) => !line.definition) || (lines.length !== 1 && (managedBaskets.length !== lines.length || managedBaskets.some((line) => !inRunBasket(line))))))
       throw new Error('Plan each basket in its own run with valid contents and packaging.')
-    if (managedBasket && data.planContents === true) {
-      const rows = basketProduction(managedBasket, ctx.state, data.id)
-      managedBasket.basketPlan = Object.fromEntries(rows.map((row) => {
+    const coverageState = { ...ctx.state, batches: [...ctx.state.batches.filter((run) => run.id !== data.id), { ...existing, id: data.id, name: data.name || 'Production run', lines, status: data.status }] }
+    if (data.planContents === true) for (const basket of managedBaskets) {
+      const rows = basketProduction(basket, coverageState, data.id)
+      basket.basketProductionDefinitions = {}
+      basket.basketPlan = Object.fromEntries(rows.map((row) => {
         if (!Number.isSafeInteger(row.required) || row.required < 1)
           throw new Error(`${row.name}: choose a basket count with a valid whole-package requirement.`)
+        if (inRunBasket(basket)) {
+          if (![row.allocated, row.inRun, row.linked].every((value) => Number.isSafeInteger(value) && value >= 0) || row.allocated + row.inRun + row.linked !== row.required)
+            throw new Error(`${row.name}: split coverage across exactly ${row.required} packages.`)
+          if (row.allocated + row.posted > row.eligible || row.physicalReady < row.allocated + row.posted)
+            throw new Error(`${row.name}: insufficient eligible finished stock for this allocation.`)
+          if (row.inRun && !row.candidate) throw new Error(`${row.name}: ${row.setup || 'choose an active production recipe or design'}.`)
+          if (row.candidate?.definition) {
+            ctx.assertProductAccess?.(row.item!)
+            basket.basketProductionDefinitions[row.component.productId] = row.candidate.definition
+          }
+          return [row.component.productId, { stock: row.allocated, inRun: row.inRun, linked: row.linked }]
+        }
         if (!Number.isSafeInteger(row.allocated) || row.allocated < 0 || row.allocated > row.eligible || row.allocated > Math.max(0, row.required - row.pending - row.posted))
           throw new Error(`${row.name}: allocate whole packages within the remaining demand and ${row.eligible} eligible on hand. Existing linked runs are not resized.`)
         const choice = row.choice
@@ -834,17 +1059,21 @@ export async function handleProduction(
       (line.basketAssignments || []).map((assignment) => [`${assignment.runId}:${line.productId}`, [assignment.runId, line.productId]] as const),
     )).values()) {
       const basket = ctx.state.batches.find((run) => run.id === targetId && ['draft', 'scheduled'].includes(run.status))
-      const parentLine = productionRunLines(basket).find((line) => line.basketPlan)
-      if (!parentLine) continue
-      const row = basketProduction(parentLine, plannedState, targetId).find((entry) => entry.component.productId === productId)
+      const parentLines = productionRunLines(basket).filter((line) => line.basketPlan)
+      if (!parentLines.length) continue
+      const rows = parentLines.flatMap((line) => basketProduction(line, plannedState, targetId).filter((entry) => entry.component.productId === productId))
+      const row = rows[0]
       const priorCoverage = basketSources(ctx.state, targetId, productId).reduce((total, source) => total + source.pending + source.posted, 0)
+      const coverage = basketSources(plannedState, targetId, productId).reduce((total, source) => total + source.pending + source.posted, 0)
+      if (parentLines.some(inRunBasket) && coverage > priorCoverage && coverage > rows.reduce((sum, entry) => sum + entry.linked, 0))
+        throw new Error(`${row?.name || 'Component'}: linked runs exceed this basket’s link coverage.`)
       if (record.orderId && (record.orderId !== existing?.orderId || (row && row.pending + row.posted > priorCoverage)))
         throw new Error('Use a separate run for order-linked output or remove its basket assignments before linking the order.')
       if (row && row.pending + row.posted > priorCoverage && row.allocated + row.pending + row.posted > row.required)
         throw new Error(`${row.name}: linked runs exceed this basket’s unmet demand.`)
     }
     await ctx.save('batches', record)
-    if (managedBasket && data.planContents === true) {
+    if (managedBasket && !inRunBasket(managedBasket) && data.planContents === true) {
       const state = plannedState
       for (const row of basketProduction(managedBasket, state, record.id)) {
         if (!row.candidate || row.choice.useExistingRun) continue
@@ -876,8 +1105,11 @@ export async function handleProduction(
     return true
   }
   if (!existing) throw new Error('Save this run before finalizing.')
-  if (existing.status !== 'scheduled') throw new Error('Start the run before finalizing production.')
   const lines = productionRunLines(existing)
+  if (action === 'productionBasketClose') return closeBasketWithoutPosting(existing, data, ctx)
+  const managedPosting = lines.some(inRunBasket) || action === 'productionBasketPreview' || !!data.previewToken || !!data.overrideReason
+  const override = data.overrideReason ? basketOverride(existing, data, ctx, true) : undefined
+  if (existing.status !== 'scheduled' && !(override && existing.status === 'draft')) throw new Error('Start the run before finalizing production.')
   for (const line of lines) {
     const currentProduct = ctx.state.products.find(
       (p) => p.id === line.productId,
@@ -908,10 +1140,11 @@ export async function handleProduction(
         `${line.name}: record actual good output before finalizing.`,
       )
   }
-  const checklistIssues = basketChecklistIssues(lines, ctx.state, checklistStages)
+  const checklistIssues = override ? [] : basketChecklistIssues(lines, ctx.state, checklistStages)
   if (checklistIssues.length) throw new Error(`Finish the basket checklists before finalizing: ${checklistIssues.join(' ')}`)
   const allocationIssues = basketAllocationIssues(lines, ctx.state, existing.id)
   if (allocationIssues.length) throw new Error(allocationIssues.join(' '))
+  if (managedPosting) return postManagedBasket(existing, data, ctx, action, completionHash, override)
   // Check the aggregate against current stock before applying any product line.
   combinedProductionRequirements(lines, ctx.state, true)
   const completed: Item[] = []

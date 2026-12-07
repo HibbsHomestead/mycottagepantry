@@ -1,11 +1,14 @@
 import { z } from 'zod'
+import { createHash } from 'node:crypto'
 import {
   generateGroceryList,
+  emptyGrocerySources,
   newerGroceryMark,
   type GroceryLine,
   type GroceryList,
 } from '../../src/lib/grocery-list'
 import type { Item, Workspace } from '../../src/lib/domain'
+import { productionShortages } from '../../src/lib/production-shortages'
 
 const id = z.string().min(1).max(240)
 const uuid = z.uuid()
@@ -30,6 +33,7 @@ const sources = z.object({
 const row = z.string().min(1).max(1800)
 const requestBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('generate'), id: uuid, sources }),
+  z.object({ action: z.literal('runShortages'), runId: id, items: z.array(row).min(1).max(200).optional() }),
   z.object({
     action: z.literal('marks'),
     id: uuid,
@@ -133,12 +137,14 @@ export async function handleGroceryList(
       400,
     )
   const input = parsed.data
-  if (input.action === 'generate') {
+  if (input.action === 'generate' || input.action === 'runShortages') {
     await client.query('SELECT id FROM businesses WHERE id=$1 FOR UPDATE', [
       org,
     ])
-    const previous = await load(input.id)
-    if (previous) return response({ list: previous })
+    if (input.action === 'generate') {
+      const previous = await load(input.id)
+      if (previous) return response({ list: previous })
+    }
     const state: Workspace = {}
     for (const table of sourceTables) {
       const result = await client.query(
@@ -146,6 +152,43 @@ export async function handleGroceryList(
         [org],
       )
       state[table] = result.rows.map((entry) => entry.data as Item)
+    }
+    if (input.action === 'runShortages') {
+      const run = state.batches.find((entry) => entry.id === input.runId)
+      if (!run) return response({ error: 'Save this run before adding shortages to Grocery & Prep.' }, 404)
+      const shortages = productionShortages(run, state).filter((entry) => entry.kind !== 'linked' && !entry.prepared)
+      const key = (entry: typeof shortages[number]) => `${entry.kind}:${entry.itemId}:${entry.unit}`
+      const selected = new Set(shortages.filter((entry) => !input.items || input.items.includes(entry.id)).map(key))
+      if (!selected.size) return response({ error: 'No matching shortages on the saved run. Save plan changes and check stock again.' }, 409)
+      const hash = createHash('sha256').update(JSON.stringify(['run-shortages', org, run.id])).digest('hex')
+      const listId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`
+      const previous = await load(listId, true)
+      const list: GroceryList = previous || {
+        id: listId, generatedAt: new Date().toISOString(), sources: { ...emptyGrocerySources, runs: [run.id] },
+        labels: [`${run.name} · shortages`], lines: [], prep: [], warnings: [], manual: [], marks: {}, overrides: {},
+      }
+      list.labels = [`${run.name} · shortages`]
+      for (const entry of shortages) {
+        const rowId = key(entry)
+        if (!selected.delete(rowId)) continue
+        const item = (entry.kind === 'material' ? state.ingredients : state.products).find((record) => record.id === entry.itemId)
+        const total = shortages.filter((shortage) => key(shortage) === rowId).reduce((sum, shortage) => sum + shortage.missing, 0)
+        const index = list.lines.findIndex((line) => line.id === rowId)
+        const current: GroceryLine = {
+          id: rowId, name: entry.name, unit: entry.unit,
+          kind: entry.kind === 'finished' ? 'Purchased components' : item?.usedAs === 'packaging' ? 'Packaging' : item?.usedAs === 'supply' ? 'Supplies' : 'Ingredients',
+          needed: total, toBuy: total, category: item?.category || '', sources: [run.name],
+          vendor: item?.purchaseOffers?.find((offer: Item) => offer.preferred)?.vendor || state.vendors.find((vendor) => vendor.id === item?.vendorId)?.name || item?.vendor || '',
+        }
+        if (index < 0) list.lines.push(current)
+        else {
+          if (list.lines[index].toBuy !== total) { delete list.marks[rowId]; delete list.overrides[rowId] }
+          list.lines[index] = current
+        }
+      }
+      if (previous) await client.query('UPDATE grocery_lists SET data=$1, updated_by=$2, updated_at=now() WHERE business_id=$3 AND id=$4', [JSON.stringify(list), actor, org, listId])
+      else await client.query('INSERT INTO grocery_lists (id,business_id,data,created_by,updated_by) VALUES ($1,$2,$3,$4,$4)', [listId, org, JSON.stringify(list), actor])
+      return response({ list }, previous ? 200 : 201)
     }
     let list: GroceryList
     try {

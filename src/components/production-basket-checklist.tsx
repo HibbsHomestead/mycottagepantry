@@ -20,6 +20,7 @@ export function ProductionBasketChecklist({
   stage,
   busy,
   save,
+  resolveShortages,
 }: {
   run: Item
   line: Item
@@ -27,6 +28,7 @@ export function ProductionBasketChecklist({
   stage: ChecklistStage
   busy: boolean
   save?: (data: Record<string, unknown>) => Promise<unknown>
+  resolveShortages?: () => void
 }) {
   const [selected, setSelected] = useState<ChecklistStage>()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -75,7 +77,7 @@ export function ProductionBasketChecklist({
     }
   }
   return (
-    <details className="basket-board-checklist">
+    <details className="basket-board-checklist" data-run-checklist>
       <summary>Basket checklist · {line.name}</summary>
       <p className="muted">
         Progress only. Checks do not reserve or move stock.
@@ -169,6 +171,7 @@ export function ProductionBasketChecklist({
                         : ''}
                     </small>
                   )}
+                  {!completed && stockShort && resolveShortages && <button type="button" className="btn secondary production-resolve-button" onClick={resolveShortages}>Resolve shortages</button>}
                   {entry.reReview && (
                     <small className="warning-text">
                       Requirements changed — review again.

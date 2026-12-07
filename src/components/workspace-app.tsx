@@ -1,4 +1,5 @@
 import { SquareIntegration } from './square-integration'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { ProductionSupplies } from './production-supplies'
 import { SquareSalesImport } from './square-sales-import'
 import { DemoBanner } from './demo-banner'
@@ -180,6 +181,7 @@ import {
   Menu,
   X,
   Download,
+  Upload,
   Clock3,
   CircleCheck,
   TriangleAlert,
@@ -361,6 +363,7 @@ function Empty({
   )
 }
 export function WorkspaceApp() {
+  const labelPrinting = useLabelPrintingAllowed()
   useWorkspaceViewport()
   const [page, setPage] = useState('Dashboard'),
     [sub, setSub] = useState('All items'),
@@ -913,6 +916,7 @@ export function WorkspaceApp() {
     action: string,
     table: string,
     data: Record<string, any>,
+    keepStockFormOpen = false,
   ) {
     if (!ready) {
       throw new Error(
@@ -971,7 +975,7 @@ export function WorkspaceApp() {
         throw new Error(
           customerMessage(result.error) + ' Your draft is preserved.',
         )
-      if (action === 'priceTaxPreview') return result
+      if (action === 'priceTaxPreview' || action === 'productionBasketPreview') return result
       if (action === 'assortmentLabel' && data.op === 'check-print') {
         setState(result.workspace)
         return result
@@ -1014,7 +1018,7 @@ export function WorkspaceApp() {
           (checkpointKind === 'receive' && action === 'receive')) void formCheckpoint.clear()
       if (keepProductionOpen) setSelected(savedProduction)
       setState(result.workspace)
-      if (!['ingredientAllergenSource', 'productAllergenReview', 'productAllergenMapping', 'productAllergenSelection', 'labelProductStandardFormat'].includes(action)) setFormDirty(false)
+      if (!keepStockFormOpen && !['ingredientAllergenSource', 'productAllergenReview', 'productAllergenMapping', 'productAllergenSelection', 'labelProductStandardFormat'].includes(action)) setFormDirty(false)
       if (
         ![
           'ingredientBarcode',
@@ -1040,7 +1044,7 @@ export function WorkspaceApp() {
           'labelProductStandardFormat',
           'productionChecklist',
         ].includes(action) &&
-        !keepProductionOpen
+        !keepProductionOpen && !keepStockFormOpen
       )
         setModal(null)
       toast.success(
@@ -1203,6 +1207,7 @@ export function WorkspaceApp() {
     if (kind === 'prep-batch') kind = 'batch'
 
     if (['label-preview', 'label-print'].includes(kind) && item) {
+      if (kind === 'label-print' && !labelPrintingAllowed()) return
       setPreviewLabelId('')
       setPreviewProduct(item)
       return
@@ -1318,6 +1323,7 @@ export function WorkspaceApp() {
     }
 
     if (kind === 'shelf-label') {
+      if (!labelPrintingAllowed()) return
       setShelfItem(item!)
       return
     }
@@ -1760,7 +1766,7 @@ export function WorkspaceApp() {
               : 'product',
       ],
       Finances: ['Record a transaction', 'transaction'],
-      Labels: ['Print label', 'print'],
+      ...(labelPrinting ? { Labels: ['Print label', 'print'] } : {}),
       Reports: ['Export report', 'export'],
       Settings: ['Edit business', 'settings'],
     } as Record<string, string[]>
@@ -2222,6 +2228,7 @@ export function WorkspaceApp() {
                       >
                         {({ actions, labelSelection }) => (
                           <PantryInventory
+                            canReconcile={ready && ['Owner', 'Manager', 'Production Staff'].includes(role)}
                             canPrepStock={ready && ['Owner', 'Manager'].includes(role)}
                             canManageCategories={
                               ready && ['Owner', 'Manager'].includes(role)
@@ -2370,11 +2377,14 @@ export function WorkspaceApp() {
                         ))}
                       </select>
                     <Btn onClick={() => open('recipe', undefined, false, false)}><Plus size={16} /> Create recipe</Btn>
+                    <button className="btn secondary recipe-import-trigger" type="button" onClick={() => open('recipe-import')}>
+                      <Upload size={16} aria-hidden="true" /> Import recipe
+                    </button>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild><button className="btn secondary" type="button" aria-label="More recipe actions">More <ChevronDown size={16} /></button></DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="workspace-menu">
                         <DropdownMenuItem onSelect={() => open('recipe', undefined, false, true)}>Create compound/prep recipe</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => open('recipe-import')}>Import recipe</DropdownMenuItem>
+                        <DropdownMenuItem className="recipe-import-menu-item" onSelect={() => open('recipe-import')}>Import recipe</DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => exportData('recipes')}>Export recipes</DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -2816,6 +2826,8 @@ export function WorkspaceApp() {
                     <>
                       <ProductionBoard state={state} busy={busy}
                         mutate={mutate}
+                        reconcile={open}
+                        resolve={(run) => { open('production', run, false, false, false, true); setDraft((value) => ({ ...value, productionShortages: true })) }}
                         plan={(eventId) => { open('batch'); if (eventId) setDraft((previous) => ({ ...previous, initialEventId: eventId })) }}
                         planComponent={(product) => open('batch', product)}
                         canStart={ready && ['Owner', 'Manager'].includes(role)}
@@ -3822,7 +3834,7 @@ export function WorkspaceApp() {
           }}
         />
       )}
-      {shelfItem && (
+      {labelPrinting && shelfItem && (
         <ShelfLabels
           items={[ingredients.find((i) => i.id === shelfItem.id) || shelfItem]}
           profiles={business.currentShelfMediaProfiles || []}
@@ -5954,7 +5966,7 @@ export function WorkspaceApp() {
                   ))}
               </section>
             )}
-          {modal === 'production' && selected && (
+          {modal === 'production' && selected && !draft.productionShortages && (
             <button
               type="button"
               className="btn secondary"
@@ -5978,6 +5990,8 @@ export function WorkspaceApp() {
               productId={draft.productId}
               legacyRunId={draft.legacyRunId}
               initialReview={draft.productionReview}
+              initialShortages={draft.productionShortages}
+              receiveShortage={(data) => mutate('receive', 'ingredients', data, true)}
               initialEventId={draft.initialEventId}
               openAssortment={(productId) => openAssortment(productId, selected?.id)}
               openLinkedRun={selected ? (component) => {

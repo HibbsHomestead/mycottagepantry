@@ -110,10 +110,7 @@ test("preview palettes, responsive rows and existing actions", async ({
     await search.fill("Bread flour");
     await expect(table.locator("tbody tr")).toHaveCount(1);
     await table
-      .getByRole("button", { name: "Actions for Bread flour", exact: true })
-      .click();
-    await page
-      .getByRole("menuitem", { name: "View item", exact: true })
+      .getByRole("button", { name: "View details for Bread flour", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -142,14 +139,17 @@ test("preview palettes, responsive rows and existing actions", async ({
       .locator(".inventory-tabs")
       .getByRole("tab", { name: /^All items/ })
       .click();
-    await main
-      .getByRole("button", { name: "Print shelf/bin labels (0)", exact: true })
-      .click();
-    const checkbox = main.getByRole("checkbox").first();
-    await checkbox.check();
-    await expect(checkbox).toBeChecked();
-    await checkbox.uncheck();
-    await main.getByRole("button", { name: "Done", exact: true }).click();
+    const printLabels = main.getByRole("button", { name: "Print shelf/bin labels (0)", exact: true });
+    if (width <= 1024) {
+      await expect(printLabels).toHaveCount(0);
+    } else {
+      await printLabels.click();
+      const checkbox = main.getByRole("checkbox").first();
+      await checkbox.check();
+      await expect(checkbox).toBeChecked();
+      await checkbox.uncheck();
+      await main.getByRole("button", { name: "Done", exact: true }).click();
+    }
   }
   await page.setViewportSize({ width: 390, height: 1000 });
   for (const theme of accentThemes) {

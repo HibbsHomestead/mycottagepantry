@@ -279,7 +279,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-@media (max-width: 700px) {
+.recipe-import-modal .recipe-import-review-footer,
+.recipe-import-body section.recipe-import-review-intro {
+  display: none;
+}
+@media (max-width: 820px), (max-width: 1024px) and (pointer: coarse) {
   [data-slot='dialog-content'].recipe-import-modal {
     width: calc(100vw - 16px);
     max-width: calc(100vw - 16px) !important;
@@ -313,5 +317,37 @@
   .recipe-import-modal > footer > button {
     flex: 1 1 140px;
     white-space: normal;
+  }
+  .recipe-import-body {
+    overflow-wrap: anywhere;
+  }
+  .recipe-import-fields :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .recipe-import-fields .recipe-import-paste {
+    width: 100%;
+    min-height: 180px;
+    height: clamp(180px, 32dvh, 300px);
+    font-size: max(16px, var(--interface-text-min, 0px));
+  }
+  .recipe-import-modal :is(button, input[type='file']) {
+    min-height: 44px;
+  }
+  .recipe-import-methods > button {
+    flex: 1 1 135px;
+    white-space: normal;
+  }
+  .recipe-import-comparison .recipe-source-text {
+    max-height: 120px;
+  }
+  .recipe-import-fields .recipe-import-review-inline {
+    display: none;
+  }
+  .recipe-import-modal .recipe-import-review-footer {
+    display: inline-flex;
+  }
+  .recipe-import-body section.recipe-import-review-intro {
+    display: grid;
   }
 }

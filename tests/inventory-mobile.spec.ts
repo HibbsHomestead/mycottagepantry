@@ -60,11 +60,14 @@ for (const width of [390, 412, 820, 1440]) {
       .first()
       .click()
     const name = workspace.ingredients[0].name
+    if (width <= 1024) {
+      await expect(page.getByRole('button', { name: /Print shelf\/bin label/ })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Location labels' })).toHaveCount(0)
+      return
+    }
     await page
-      .getByRole('button', { name: `Actions for ${name}`, exact: true })
-      .click()
-    await page
-      .getByRole('menuitem', { name: 'Print shelf/bin label', exact: true })
+      .getByRole('article', { name, exact: true })
+      .getByRole('button', { name: 'Print shelf/bin label', exact: true })
       .click()
     const dialog = page.getByRole('dialog')
     await expect(

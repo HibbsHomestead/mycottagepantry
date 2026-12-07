@@ -20,8 +20,9 @@ import {
   productionOrderInvoices,
 } from '@/lib/production-destinations'
 import { productionDefinition } from '@/lib/production'
-import { basketAllocationIssues, basketProduction } from '@/lib/basket-production'
+import { basketAllocationIssues, basketOutputState, basketOwnedWork, basketProduction, inRunBasket } from '@/lib/basket-production'
 import { ovenToday } from '@/lib/oven-dates'
+import { blockingProductionRequirements, productionDeficits, productionShortages } from '@/lib/production-shortages'
 import { ProductionBasketChecklist } from './production-basket-checklist'
 import { BasketProductionWork } from './basket-production-work'
 import { ProductionMarketSummary } from './production-market-summary'
@@ -78,11 +79,13 @@ export function productionStage(
 
 export function productionBoardBlockers(run: Item, state: Workspace) {
   const lines = productionRunLines(run)
-  const calculation = combinedProductionRequirements(lines, state)
-  const materialIssues = productionReviewIssues(lines, calculation)
+  const calculation = combinedProductionRequirements(lines, basketOutputState(lines, state, run.id))
+  const componentIssues = basketOwnedWork(lines, state, run.id).flatMap(({ line }) => combinedProductionRequirements([line], state).costKnown ? [] : [`${line.name}: verify component material costs.`])
+  const materialIssues = productionReviewIssues(lines, blockingProductionRequirements(calculation, lines, state))
   const checklist = basketChecklistIssues(lines, state, checklistStages)
   return [...new Set([
     ...materialIssues,
+    ...componentIssues,
     ...(!calculation.costKnown && !materialIssues.length ? ['Verify material requirements and recorded inventory costs.'] : []),
     ...basketAllocationIssues(lines, state, run.id),
     ...lines.filter((line) => staleBasket(line, state)).map((line) => `${line.name}: basket setup changed. Save the updated plan and review its checklist.`),
@@ -185,9 +188,12 @@ function stockNotes(card: ReturnType<typeof runContext>, state: Workspace) {
   if (run.status === 'completed') return { warnings: [], prep: [] }
   try {
     if (run.productionVersion) {
-      const check = combinedProductionRequirements(lines, state)
+      const available = basketOutputState(lines, state, run.id)
+      const check = combinedProductionRequirements(lines, available)
+      const component = combinedProductionRequirements(basketOwnedWork(lines, state, run.id).map((entry) => entry.line), state)
       return {
         warnings: [
+          ...component.shortages.map((line) => `${line.name}: short ${inventoryQuantity(line.quantity - line.available)} ${line.unit} · in-run warning`),
           ...lines
             .filter((line) => staleBasket(line, state))
             .map(
@@ -268,6 +274,8 @@ export function ProductionBoard({
   canStart,
   canComplete,
   open,
+  resolve,
+  reconcile,
   plan,
   planComponent,
   mutate,
@@ -277,6 +285,8 @@ export function ProductionBoard({
   canStart: boolean
   canComplete: boolean
   open: (run: Item, destination?: Stage) => void
+  resolve?: (run: Item) => void
+  reconcile?: (kind: 'receive' | 'adjust', item: Item) => void
   plan: (eventId?: string) => void
   planComponent?: (product: Item) => void
   mutate: (
@@ -286,6 +296,8 @@ export function ProductionBoard({
   ) => Promise<unknown>
 }) {
   const [query, setQuery] = useState('')
+  const [showDeficits, setShowDeficits] = useState(false)
+  const deficits = productionDeficits(state)
   const [from, setFrom] = useState('')
   const [through, setThrough] = useState('')
   const [product, setProduct] = useState('')
@@ -406,6 +418,13 @@ export function ProductionBoard({
   }
   return (
     <section className="production-board" aria-label="Production board">
+      {!!deficits.length && <div className="calculation-box">
+        <button type="button" className="btn secondary production-resolve-button" aria-expanded={showDeficits} onClick={() => setShowDeficits(!showDeficits)}>Needs reconciliation · {deficits.length}</button>
+        {showDeficits && <ul>{deficits.map(({ item, run, date }) => <li key={item.id}>
+          <p><strong>{item.name}</strong> · {inventoryQuantity(Math.abs(item.quantity))} {item.unit} short{run ? ` · ${run.name}` : ''}{date ? ` · ${date}` : ''}</p>
+          {canComplete && reconcile && <div className="production-shortage-actions"><button type="button" className="btn production-resolve-button" onClick={() => reconcile('receive', { ...item, quantity: -item.quantity, price: '', reason: run ? `Added for run ${run.name}` : 'Reconcile negative stock' })}>Add receipt</button><button type="button" className="btn secondary production-resolve-button" onClick={() => reconcile('adjust', item)}>Adjust stock</button></div>}
+        </li>)}</ul>}
+      </div>}
       <div className="production-board-toolbar">
         <button type="button" className="btn" disabled={busy || !canStart} onClick={() => plan(market?.id)}>Plan production</button>
         <div role="group" aria-label="Production view" className="basket-checklist-tabs">
@@ -664,14 +683,18 @@ export function ProductionBoard({
                     const contents = lines.flatMap((line) => basketProduction(line, state, run.id).map((row) => ({ ...row, line })))
                     const missing = contents.filter((row) => row.ready < row.packingRequired)
                     const needsContents = missing.length > 0
-                    const readyCount = stage === 'Completed' ? contents.length : contents.length - missing.length
+                    const shortageCount = resolve && lines.length ? productionShortages(run, state).length : 0
+                    const closedWithoutPosting = run.basketOverride?.posted === false
+                    const reversed = run.basketPosting && state.ledger.some((entry) => entry.batchId === run.id && entry.type === 'basket_reversal')
+                    const inRunCount = contents.filter((row) => inRunBasket(row.line) && row.inRun > 0 && row.ready >= row.packingRequired && row.physicalReady < row.packingRequired).length
+                    const readyCount = closedWithoutPosting ? 0 : stage === 'Completed' ? contents.length : contents.length - missing.length - inRunCount
                     const packed = lines.flatMap((line) => basketChecklist(line, state, 'packed')).filter((entry) => !entry.supply)
                     const packedCount = packed.filter((entry) => entry.mark?.checked).length
                     const outputCount = lines.filter((line) => Number(line.actualYield ?? line.output) > 0).length
                     const blockers = stage === 'In Progress' && run.productionVersion && run.status === 'scheduled' ? productionBoardBlockers(run, state) : []
                     const next = stage === 'Completed' ? 'View completed run' : !destinations.length ? 'View run' : stage === 'Planned' ? contents.length ? 'Review & start basket' : 'Review & start' : stage === 'Ready to Finalize' ? 'Review & finalize' : needsContents ? 'Review contents' : outputCount < lines.length || !lines.length ? 'Record output' : contents.length && blockers.some((issue) => /— (reviewed|picked|packed)/.test(issue)) ? 'Review basket checklists' : 'Review blockers'
                     const shortUnit = (row: (typeof missing)[number]) => row.component.basis === 'unpackaged' ? row.component.contentUnit || 'units' : row.packingRequired - row.ready === 1 ? 'package' : 'packages'
-                    const statusText = stage === 'Completed' ? 'Completed · finalized' : !destinations.length ? `${stage} · your role can view this run` : stage === 'In Progress' && needsContents ? `Blocked: ${missing[0].name} short ${inventoryQuantity(missing[0].packingRequired - missing[0].ready)} ${shortUnit(missing[0])}${missing.length > 1 ? ` · ${missing.length} content lines short` : ''}` : stage === 'In Progress' && blockers.length && next === 'Review blockers' ? `Blocked: ${blockers[0]}` : `${stage} · next: ${next.toLowerCase()}`
+                    const statusText = stage === 'Completed' ? closedWithoutPosting ? 'Completed · no stock posted' : reversed ? 'Completed · stock reversed' : 'Completed · finalized' : !destinations.length ? `${stage} · your role can view this run` : stage === 'In Progress' && needsContents ? missing[0].pending && inRunBasket(missing[0].line) ? `Waiting for linked output: ${missing[0].name}` : `Blocked: ${missing[0].name} short ${inventoryQuantity(missing[0].packingRequired - missing[0].ready)} ${shortUnit(missing[0])}${missing.length > 1 ? ` · ${missing.length} content lines short` : ''}` : stage === 'In Progress' && blockers.length && next === 'Review blockers' ? `Blocked: ${blockers[0]}` : `${stage} · next: ${next.toLowerCase()}`
                     const Details = lines.length ? 'details' : 'div'
                     const parents = [...new Set(lines.flatMap((line) => basketAssignments(line).map((entry) => entry.runId)))].flatMap((id) => state.batches.filter((entry) => entry.id === id))
                     return (
@@ -790,10 +813,13 @@ export function ProductionBoard({
                             </p>
                           )}
                           {!!lines.length && <div className="production-card-progress">
-                            <p>{contents.length ? `Contents ${readyCount} of ${contents.length} · Packed ${packedCount} of ${packed.length}` : `Output recorded ${outputCount} of ${lines.length}`}</p>
+                            <p>{closedWithoutPosting ? 'Closed without posting or recording inventory output' : contents.length ? `Contents ${readyCount} of ${contents.length}${inRunCount && stage !== 'Completed' ? ` · ${inRunCount} to make in run` : ''} · Packed ${packedCount} of ${packed.length}` : `Output recorded ${outputCount} of ${lines.length}`}</p>
                             <progress aria-label={contents.length ? `Contents ready ${readyCount} of ${contents.length}; packed ${packedCount} of ${packed.length}` : 'Product output recorded'} value={contents.length ? readyCount + packedCount : outputCount} max={contents.length ? contents.length + packed.length : lines.length} />
                           </div>}
-                          <p className="production-card-status">{statusText}</p>
+                          {shortageCount && resolve ? <button type="button" className="btn production-resolve-button" onClick={() => resolve(run)}>Resolve shortages · {shortageCount}</button> : <p className="production-card-status">{statusText}</p>}
+                          {!shortageCount && <button type="button" className="btn production-board-next" disabled={busy} onClick={() => move(run, destinations[0])}>
+                            {needsContents && stage === 'In Progress' && destinations.length ? 'Open run to review output and contents' : next}
+                          </button>}
                           <Details className="production-card-details">
                           {!!lines.length && <summary aria-label={`Run details: ${run.name}`}><ChevronDown size={16} aria-hidden="true" /> Run details</summary>}
                           {stage === 'In Progress' && lines.some((line) => Number(line.output) > Number(line.quantity)) && <p>Recorded output exceeds the plan. Correct the count if it was entered incorrectly. If it is accurate, confirm enough materials and component stock for the larger output before finalizing.</p>}
@@ -875,14 +901,6 @@ export function ProductionBoard({
                               </ul>
                             </details>
                           )}
-                          <button
-                            type="button"
-                            className="btn production-board-next"
-                            disabled={busy}
-                            onClick={() => move(run, destinations[0])}
-                          >
-                            {needsContents && stage === 'In Progress' && destinations.length ? 'Open run to review output and contents' : next}
-                          </button>
                           {stage === 'Completed' ? (
                             <small>Finalized · no backward moves</small>
                           ) : (

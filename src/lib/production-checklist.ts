@@ -1,5 +1,5 @@
 import { convert, isMixedPack, packagingLines, type Item, type Workspace } from './domain'
-import { basketProduction } from './basket-production'
+import { basketProduction, inRunBasket } from './basket-production'
 
 export const checklistStages = ['reviewed', 'picked', 'packed'] as const
 export type ChecklistStage = (typeof checklistStages)[number]
@@ -156,11 +156,21 @@ export function basketChecklistIssues(
   return lines.flatMap((line) =>
     stages.flatMap((stage) =>
       basketChecklist(line, state, stage)
-        .filter((entry) => !entry.mark?.checked)
+        .filter((entry) => !entry.mark?.checked && (!inRunBasket(line) || stage === 'reviewed'))
         .map(
           (entry) =>
             `${line.name}: ${entry.name} — ${stage} ${entry.mark?.quantity || 0} of ${Number(entry.required.toFixed(6))} ${entry.unit}.`,
         ),
     ),
   )
+}
+
+export function postedBasketChecklist(line: Item, state: Workspace) {
+  if (!inRunBasket(line)) return line.checklist
+  return {
+    ...line.checklist,
+    ...Object.fromEntries((['picked', 'packed'] as const).map((stage) => [stage,
+      Object.fromEntries(basketChecklist(line, state, stage).map((entry) => [entry.key, { signature: entry.signature, quantity: entry.required, checked: true }])),
+    ])),
+  }
 }

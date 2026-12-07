@@ -7,14 +7,15 @@ import type { Context } from '@netlify/functions'
 import { costBreakdown, type Item } from './domain'
 import { preparedRequirement } from './prepared-requirement'
 import { prepStockBalance } from './stock-prep'
-import { productionReviewIssues } from './production-run'
+import { combinedProductionRequirements, productionReviewIssues } from './production-run'
 import { basketChecklist, type ChecklistStage } from './production-checklist'
 import { marketOutput } from './production-destinations'
 import { planStockPrep, prepReviewKey } from './stock-prep'
 import { mixedPackFixture } from '../test/fixtures/mixed-pack'
-import { basketProduction } from './basket-production'
+import { basketOwnedWork, basketProduction } from './basket-production'
 import { productionBoardBlockers, productionStage } from '../components/production-board'
 import { emptyGrocerySources, generateGroceryList } from './grocery-list'
+import { productionShortages } from './production-shortages'
 const session = vi.hoisted(() => ({
   client: null as null | {
     query: (sql: string, params?: unknown[]) => Promise<unknown>
@@ -153,6 +154,9 @@ beforeAll(async () => {
     )
   const seed: Record<string, Item[]> = {
     ingredients: [
+      { id: 'own-flour', name: 'Fixture flour', unit: 'g', quantity: 10, cost: 0.02 },
+      { id: 'own-empty-box', name: 'Fixture empty box stock', unit: 'each', quantity: 0, cost: 1, usedAs: 'packaging', vendor: 'Fixture Cartons' },
+      { id: 'own-prep', name: 'Streusel Topping', unit: 'cup', quantity: 0, cost: 0, compoundRecipeId: 'own-prep-recipe' },
       {
         id: 'flour',
         name: 'Flour',
@@ -181,6 +185,9 @@ beforeAll(async () => {
       },
     ],
     recipes: [
+      { id: 'own-prep-recipe', name: 'Streusel recipe', compound: true, yield: 2, yieldUnit: 'cup', lines: [{ ingredientId: 'own-flour', quantity: 200, unit: 'g' }] },
+      { id: 'own-pumpkin-recipe', name: 'Pumpkin Bread recipe', yield: 10, yieldUnit: 'each', lines: [{ ingredientId: 'own-prep', quantity: 1, unit: 'cup' }, { ingredientId: 'own-flour', quantity: 500, unit: 'g' }] },
+      { id: 'own-cookie-recipe', name: 'Classic Chocolate Chip Cookies recipe', yield: 12, yieldUnit: 'each', lines: [{ ingredientId: 'own-flour', quantity: 120, unit: 'g' }] },
       {
         id: 'bread',
         name: 'Bread recipe',
@@ -194,6 +201,11 @@ beforeAll(async () => {
       },
     ],
     products: [
+      { id: 'own-pumpkin', name: 'Pumpkin Bread w/Streusel & Glaze', workflow: 'food', recipeId: 'own-pumpkin-recipe', unitsPerPackage: 1, quantity: 0, cost: 0 },
+      { id: 'own-cookies', name: 'Classic Chocolate Chip Cookies · 6ct', workflow: 'food', recipeId: 'own-cookie-recipe', unitsPerPackage: 6, quantity: 0, cost: 0 },
+      { id: 'own-basket', name: 'Fixture bake box', workflow: 'kit', status: 'active', quantity: 0, cost: 0, kitComponents: [{ productId: 'own-pumpkin', quantity: 1, basis: 'package' }, { productId: 'own-cookies', quantity: 1, basis: 'package' }] },
+      { id: 'own-second-basket', name: 'Fixture second bake box', workflow: 'kit', status: 'active', quantity: 0, cost: 0, kitComponents: [{ productId: 'own-pumpkin', quantity: 1, basis: 'package' }] },
+      { id: 'own-packaging-basket', name: 'Fixture box shortage basket', workflow: 'kit', status: 'active', quantity: 0, cost: 0, kitComponents: [{ productId: 'own-pumpkin', quantity: 1, basis: 'package' }], packagingLines: [{ ingredientId: 'own-empty-box', quantity: 2, unit: 'each' }] },
       {
         id: 'loaf',
         name: 'Bread loaf',
@@ -1839,6 +1851,167 @@ it('plans basket contents atomically, allows zero finished stock, and posts part
   expect(find(workspace.products, 'basket-test-roll').quantity).toBe(2)
   const postedRun = find(workspace.batches, linked.id)
   expect(marketOutput(postedRun, postedRun.lines[0], eventId, workspace)).toEqual({ planned: 1, completed: 1, forBaskets: 0 })
+})
+
+const fixtureBasket = (id: string, lines: Item[], date = '2026-11-22') => ({ id, name: 'Isolated basket output fixture', date, status: 'draft', expectedRevision: 0, lines, planContents: true })
+const makeCoverage = (inRun = 0, stock = 0, linked = 0) => ({ inRun, stock, linked })
+const fixtureBasketLine = (id: string, productId: string, quantity: number, basketPlan: Item['basketPlan']) => ({ id, name: productId, productId, quantity, basketPlan, basketMode: 'in-run' })
+async function startFixtureBasket(run: Item, initial: Record<string, Item[]>) {
+  let workspace = initial
+  for (const line of run.lines) for (const entry of basketChecklist(line, workspace, 'reviewed')) {
+    workspace = await ok('productionChecklist', 'batches', { id: run.id, lineId: line.id, expectedRevision: find(workspace.batches, run.id).revision, stage: 'reviewed', key: entry.key, signature: entry.signature, checked: true })
+  }
+  const saved = find(workspace.batches, run.id)
+  return ok('productionSave', 'batches', { ...saved, status: 'scheduled', expectedRevision: saved.revision })
+}
+
+it('updates one vendor-groupable shortage row after a receipt, then posts and reverses a packaging deficit', async () => {
+  session.user = 'production-owner-a'
+  const draft = fixtureBasket('fixture-packaging-shortage-run', [fixtureBasketLine('fixture-packaging-line', 'own-packaging-basket', 1, { 'own-pumpkin': makeCoverage(1) })])
+  let workspace = await ok('productionSave', 'batches', draft)
+  const run = () => find(workspace.batches, draft.id)
+  const item = productionShortages(run(), workspace).find((row) => row.itemId === 'own-empty-box')!
+  expect(item).toMatchObject({ missing: 2, needed: 2, onHand: 0, warning: true })
+  async function shop() {
+    const response = await handler(new Request('https://trade.invalid/api/workspace?groceryList=1', {
+      method: 'POST', body: JSON.stringify({ action: 'runShortages', runId: draft.id, items: [item.id] }),
+    }), context)
+    expect(response.ok).toBe(true)
+    return (await response.json()).list
+  }
+  const list = await shop()
+  expect(list.lines).toMatchObject([{ name: 'Fixture empty box stock', toBuy: 2, vendor: 'Fixture Cartons' }])
+  const receipt = { id: item.itemId, operationId: 'shortage-test-receipt', quantity: 1, unit: 'each', price: 2, expectedInventoryRevision: find(workspace.ingredients, item.itemId).inventoryRevision, reason: `Added for run ${run().name}` }
+  workspace = await ok('receive', 'ingredients', receipt)
+  workspace = await ok('receive', 'ingredients', receipt)
+  expect((await call('receive', 'ingredients', { ...receipt, operationId: 'stale-shortage-test-receipt' })).error).toMatch(/stock changed/i)
+  expect(workspace.ledger.filter((row: Item) => row.id === `stock-${receipt.operationId}`)).toMatchObject([{ quantity: 1, amount: 2 }])
+  expect(await shop()).toMatchObject({ id: list.id, lines: [{ id: list.lines[0].id, toBuy: 1 }] })
+  workspace = await startFixtureBasket(run(), workspace)
+  workspace = await ok('productionRecordActuals', 'batches', { id: draft.id, expectedRevision: run().revision, lines: [{ id: draft.lines[0].id, output: 1 }] })
+  const request = { id: draft.id, expectedRevision: run().revision }
+  const preview = await call('productionBasketPreview', 'batches', request)
+  expect(preview.status, preview.error).toBe(200)
+  expect(preview.basketPreview.movements).toEqual(expect.arrayContaining([expect.objectContaining({ ingredientId: item.itemId, quantity: -2, amount: -4, resultingQuantity: -1 })]))
+  workspace = await ok('productionComplete', 'batches', { ...request, previewToken: preview.basketPreview.token })
+  expect(run().status).toBe('completed')
+  expect(find(workspace.ingredients, item.itemId)).toMatchObject({ quantity: -1, basketStockDeficit: true })
+  workspace = await ok('productionReverse', 'batches', { id: draft.id, reason: 'Isolated shortage test' })
+  expect(find(workspace.ingredients, item.itemId).quantity).toBe(1)
+})
+
+it('makes pumpkin bread with scaled streusel and cookies in a multi-basket run, posts signed deficits once, and reverses exact movements', async () => {
+  session.user = 'production-owner-a'
+  const draft = fixtureBasket('in-run-bake-fixture', [
+    fixtureBasketLine('fixture-main-line', 'own-basket', 1, { 'own-pumpkin': makeCoverage(1), 'own-cookies': makeCoverage(1) }),
+    fixtureBasketLine('fixture-other-line', 'own-second-basket', 1, { 'own-pumpkin': makeCoverage(1) }),
+  ])
+  const before = await ok()
+  const saved = await ok('productionSave', 'batches', draft)
+  expect(saved.batches).toHaveLength(before.batches.length + 1)
+  expect(saved.ledger).toEqual(before.ledger)
+  const started = await startFixtureBasket(find(saved.batches, draft.id), saved)
+  const actuals = await ok('productionRecordActuals', 'batches', { id: draft.id, expectedRevision: find(started.batches, draft.id).revision, lines: draft.lines.map((line) => ({ id: line.id, output: 1 })) })
+  const run = find(actuals.batches, draft.id)
+  expect(actuals.ledger).toEqual(before.ledger)
+  expect(productionBoardBlockers(run, actuals)).toEqual([])
+  expect(productionStage(run, actuals)).toBe('Ready to Finalize')
+  const work = basketOwnedWork(run.lines, actuals, run.id)
+  const pull = combinedProductionRequirements(work.map((entry) => entry.line), actuals)
+  expect(pull.requirements).toMatchObject([{ name: 'Fixture flour', quantity: 180, available: 10 }])
+  expect(pull.products[0]).toMatchObject({ basketPrep: [{ name: 'Streusel Topping', quantity: 0.1, unit: 'cup' }] })
+  const request = { id: run.id, expectedRevision: run.revision }
+  expect((await call('productionComplete', 'batches', request)).error).toMatch(/preview/i)
+  const preview = await call('productionBasketPreview', 'batches', request)
+  expect(preview.status, preview.error).toBe(200)
+  expect(preview.basketPreview.movements.filter((entry: Item) => entry.ingredientId)).toMatchObject([
+    { ingredientId: 'own-flour', quantity: -60, resultingQuantity: -170 },
+    { ingredientId: 'own-flour', quantity: -60, resultingQuantity: -170 },
+    { ingredientId: 'own-flour', quantity: -60, resultingQuantity: -170 },
+  ])
+  expect((await ok()).ledger).toEqual(before.ledger)
+  const post = { ...request, previewToken: preview.basketPreview.token }
+  const done = await ok('productionComplete', 'batches', post)
+  const completed = find(done.batches, run.id)
+  expect(completed).toMatchObject({ status: 'completed', actualYield: 2 })
+  expect(completed.historicalCost).toBeCloseTo(3.6)
+  expect(completed.componentBatches).toHaveLength(3)
+  expect(completed.lines[0].componentBatchIds).toHaveLength(2)
+  expect(find(done.ingredients, 'own-flour')).toMatchObject({ quantity: -170, basketStockDeficit: true })
+  expect(find(done.ingredients, 'own-prep').quantity).toBe(0)
+  expect(find(done.products, 'own-pumpkin').quantity).toBe(0)
+  expect(find(done.products, 'own-cookies').quantity).toBe(0)
+  expect(find(done.products, 'own-basket').quantity).toBe(1)
+  expect(done.ledger.filter((entry: Item) => entry.batchId === run.id)).toHaveLength(preview.basketPreview.movements.length)
+  expect((await ok('productionComplete', 'batches', post)).ledger).toEqual(done.ledger)
+  const reversal = { id: run.id, reason: 'Isolated fixture reversal' }
+  const restored = await ok('productionReverse', 'batches', reversal)
+  const inverses = restored.ledger.filter((entry: Item) => entry.type === 'basket_reversal' && entry.batchId === run.id)
+  expect(inverses).toHaveLength(preview.basketPreview.movements.length)
+  for (const movement of preview.basketPreview.movements) expect(inverses.find((entry: Item) => entry.originalMovementId === movement.id)).toMatchObject({ quantity: -movement.quantity, amount: -movement.amount, reason: reversal.reason })
+  expect(find(restored.ingredients, 'own-flour')).toMatchObject({ quantity: 10 })
+  expect(find(restored.ingredients, 'own-flour').basketStockDeficit).toBeUndefined()
+  expect(find(restored.products, 'own-basket').quantity).toBe(0)
+  expect((await ok('productionReverse', 'batches', reversal)).ledger).toEqual(restored.ledger)
+})
+
+it('keeps insufficient finished allocations and pending linked output blocked, then posts split coverage with an audited override', async () => {
+  session.user = 'production-owner-a'
+  const day = '2020-11-22'
+  const draft = fixtureBasket('in-run-mixed-fixture', [fixtureBasketLine('fixture-mixed-line', 'own-basket', 2, { 'own-pumpkin': makeCoverage(1, 1), 'own-cookies': makeCoverage(0, 0, 2) })], day)
+  expect((await call('productionSave', 'batches', draft)).error).toMatch(/insufficient eligible finished stock/i)
+  await ok('receive', 'ingredients', { id: 'own-flour', quantity: 1000, unit: 'g', price: 20 })
+  await ok('receive', 'ingredients', { id: 'own-prep', quantity: 0.1, unit: 'cup', price: 0.2 })
+  const mapping = { quantity: 1, unit: 'each', verified: true }
+  await ok('productionSave', 'batches', { id: 'fixture-existing-pumpkin', name: 'Pumpkin already on hand', date: day, status: 'scheduled', productId: 'own-pumpkin', quantity: 1, mapping })
+  await ok('productionComplete', 'batches', { id: 'fixture-existing-pumpkin', output: 1 })
+  const workspace = await ok('productionSave', 'batches', draft)
+  const child = { id: 'fixture-linked-cookies-v2', name: 'Linked cookies', date: day, status: 'scheduled', expectedRevision: 0, lines: [{ id: 'fixture-linked-cookies-line', productId: 'own-cookies', quantity: 2, mapping: { ...mapping, quantity: 6 }, basketAssignments: [{ runId: draft.id, quantity: 2 }] }] }
+  await ok('productionSave', 'batches', child)
+  const initial = await ok()
+  const started = await startFixtureBasket(find(workspace.batches, draft.id), initial)
+  const actuals = await ok('productionRecordActuals', 'batches', { id: draft.id, expectedRevision: find(started.batches, draft.id).revision, lines: [{ id: draft.lines[0].id, output: 2 }] })
+  const run = find(actuals.batches, draft.id)
+  const request = { id: run.id, expectedRevision: run.revision, overrideReason: 'Late fixture posting' }
+  expect(basketProduction(run.lines[0], actuals, run.id).find((row) => row.component.productId === 'own-cookies')).toMatchObject({ ready: 0, pending: 2, unplanned: 0 })
+  expect((await call('productionBasketPreview', 'batches', request)).error).toMatch(/waiting for linked output/i)
+  const linked = find(actuals.batches, child.id)
+  const linkedActuals = await ok('productionRecordActuals', 'batches', { id: child.id, expectedRevision: linked.revision, lines: [{ id: child.lines[0].id, output: 2 }] })
+  await ok('productionComplete', 'batches', { id: child.id, expectedRevision: find(linkedActuals.batches, child.id).revision })
+  const preview = await call('productionBasketPreview', 'batches', request)
+  expect(preview.status, preview.error).toBe(200)
+  await ok('receive', 'ingredients', { id: 'own-flour', quantity: 1, unit: 'g', price: 0.05 })
+  expect((await call('productionComplete', 'batches', { ...request, previewToken: preview.basketPreview.token })).error).toMatch(/preview the current/i)
+  const refreshed = await call('productionBasketPreview', 'batches', request)
+  expect(refreshed.status, refreshed.error).toBe(200)
+  const posted = await ok('productionComplete', 'batches', { ...request, previewToken: refreshed.basketPreview.token })
+  const result = find(posted.batches, run.id)
+  expect(result).toMatchObject({ status: 'completed', basketOverride: { reason: request.overrideReason, actor: session.user, posted: true, prior: { status: 'scheduled', revision: run.revision } } })
+  expect(result.componentBatches).toHaveLength(1)
+  expect(result.lines[0].linkedComponentBatches).toEqual([{ runId: child.id, lineId: child.lines[0].id, name: child.name, quantity: 2 }])
+  expect(find(posted.products, 'own-basket').quantity).toBe(2)
+  expect(find(posted.products, 'own-pumpkin').quantity).toBe(0)
+  expect(find(posted.products, 'own-cookies').quantity).toBe(0)
+})
+
+it('closes a past-event basket without stock, costs, or journal posting and preserves the prior state in the audit', async () => {
+  session.user = 'production-owner-a'
+  const draft = fixtureBasket('in-run-no-post-fixture', [fixtureBasketLine('fixture-no-post-line', 'own-second-basket', 1, { 'own-pumpkin': makeCoverage(1) })], '2020-11-22')
+  const saved = await ok('productionSave', 'batches', draft)
+  const run = find(saved.batches, draft.id)
+  const request = { id: draft.id, expectedRevision: run.revision, reason: 'Fulfilled and reconciled before import' }
+  expect((await call('productionBasketClose', 'batches', { ...request, reason: '' })).error).toMatch(/override reason/i)
+  session.user = 'production-staff'
+  expect((await call('productionBasketClose', 'batches', request)).status).toBe(400)
+  session.user = 'production-owner-a'
+  const closed = await ok('productionBasketClose', 'batches', request)
+  const archived = find(closed.batches, draft.id)
+  expect(archived).toMatchObject({ status: 'completed', actualYield: 0, historicalCost: null, basketOverride: { posted: false, actor: session.user, reason: request.reason, prior: { status: 'draft', revision: run.revision } } })
+  expect(archived.basketOverride.at).toBeTruthy()
+  expect(closed.ledger).toEqual(saved.ledger)
+  expect(closed.journals).toEqual(saved.journals)
+  expect(closed.ingredients).toEqual(saved.ingredients)
+  expect(closed.products).toEqual(saved.products)
 })
 
 it('saves, allocates, produces, and sells a fixed mixed six-pack without duplicate stock posting', async () => {

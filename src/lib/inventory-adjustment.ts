@@ -1,5 +1,6 @@
 import { convert, parseQuantity, type Item } from './domain'
 import { signedStockQuantity } from './stock-movement'
+import { convertStockBalance } from './inventory-quantity'
 
 export type InventoryAdjustmentInput = {
   quantity?: unknown
@@ -67,7 +68,7 @@ export function inventoryAdjustmentPlan(
     inventoryQuantity:
       Math.sign(change) *
       convert(Math.abs(change), item.unit, inventoryUnit, item.conversions),
-    previousInventoryQuantity: convert(
+    previousInventoryQuantity: convertStockBalance(
       previousQuantity,
       item.unit,
       inventoryUnit,

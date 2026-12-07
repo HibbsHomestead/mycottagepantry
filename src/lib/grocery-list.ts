@@ -11,7 +11,7 @@ import {
   type Workspace,
 } from './domain'
 import { packageCost } from './ingredients'
-import { basketProduction } from './basket-production'
+import { basketProduction, inRunBasket } from './basket-production'
 import { marketOutput } from './production-destinations'
 import { isPackaging } from './pantry-category'
 import { activePrepLots } from './stock-prep'
@@ -737,14 +737,13 @@ export function generateGroceryList(
         }
         const stockGap = Math.max(
           0,
-          entry.allocated + entry.posted - entry.ready,
+          entry.allocated + entry.posted - entry.physicalReady,
         )
         const toObtain = entry.resale ? entry.unplanned + stockGap : 0
         const awaitingAssignment =
           !entry.resale &&
-          entry.choice.useExistingRun &&
-          entry.unplanned > epsilon
-        const freshPlan = awaitingAssignment
+          (inRunBasket(line) ? entry.linked > entry.pending + entry.posted : entry.choice.useExistingRun && entry.unplanned > epsilon)
+        const freshPlan = awaitingAssignment && !inRunBasket(line)
           ? undefined
           : entry.requirementCandidate
         const issue = [
@@ -772,9 +771,9 @@ export function generateGroceryList(
             0,
             entry.eligible - entry.allocated - entry.posted,
           ),
-          toProduce: entry.resale ? 0 : entry.pending + entry.unplanned,
+          toProduce: entry.resale ? 0 : entry.pending + (inRunBasket(line) ? entry.inRun : entry.unplanned),
           extra: freshPlan
-            ? Math.max(0, Number(freshPlan.quantity) - entry.unplanned)
+            ? Math.max(0, Number(freshPlan.quantity) - (inRunBasket(line) ? entry.inRun : entry.unplanned))
             : 0,
           toObtain,
           issue: issue || undefined,

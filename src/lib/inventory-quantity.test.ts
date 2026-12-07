@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { inventoryQuantity } from './inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from './inventory-quantity'
+
+it('keeps a stock deficit signed when displaying it in another unit', () => {
+  expect(convertStockBalance(-250, 'g', 'kg')).toBe(-0.25)
+})
 
 describe('inventory quantity display only', () => {
   it.each([

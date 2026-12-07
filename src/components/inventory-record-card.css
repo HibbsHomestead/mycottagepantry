@@ -1,0 +1,126 @@
+.inventory-record-card,
+.inventory-record-row {
+  cursor: pointer;
+}
+.inventory-record-card:hover,
+.inventory-record-card:has(.inventory-record-name:focus-visible) {
+  outline: 1px solid var(--primary);
+}
+.inventory-record-row:hover,
+.inventory-record-row:has(.inventory-record-name:focus-visible) {
+  background: var(--surface-soft);
+}
+.inventory-record-card .pantry-card-top .status {
+  flex-shrink: 0;
+}
+.inventory-record-category,
+.inventory-record-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inventory-record-category {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--foreground);
+  padding: 2px 8px;
+  font-size: 13px;
+}
+.inventory-record-row .inventory-record-category {
+  display: inline-block;
+  max-width: 12rem;
+  vertical-align: middle;
+}
+.inventory-record-card .pantry-card-main {
+  grid-template-columns: minmax(0, 1fr);
+}
+.inventory-record-name > strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inventory-record-card .inventory-record-name:focus-visible,
+.inventory-record-row .inventory-record-name:focus-visible,
+.inventory-quick-actions > button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.inventory-record-card > footer {
+  padding-inline: 8px;
+  cursor: default;
+  container-type: inline-size;
+}
+.inventory-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+}
+.app-shell .inventory-quick-actions > button,
+.inventory-quick-actions > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.inventory-quick-actions .item-delete-action > span {
+  display: none;
+}
+.inventory-quick-actions [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .app-shell .inventory-quick-actions > button,
+  .inventory-quick-actions > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .inventory-record-card footer .inventory-quick-actions:has(> :nth-child(6)) {
+    gap: clamp(0px, (100cqw - 264px) / 5, 4px);
+  }
+}
+@media (max-width: 350px) {
+  .inventory-quick-actions {
+    gap: 0;
+  }
+  .inventory-record-card > footer {
+    padding-inline: 4px;
+  }
+}
+.finished-inventory-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.finished-inventory-table table {
+  display: table;
+  min-width: 40rem;
+}
+.finished-inventory-table thead {
+  display: table-header-group;
+}
+.finished-inventory-table tbody {
+  display: table-row-group;
+}
+.finished-inventory-table tr {
+  display: table-row;
+}
+.finished-inventory-table :is(th, td) {
+  display: table-cell;
+}
+.finished-inventory-table .inventory-record-name {
+  display: flex;
+  max-width: 16rem;
+}

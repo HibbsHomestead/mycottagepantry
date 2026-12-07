@@ -1,4 +1,5 @@
 import { LabelSourceAllergenReview, type ReviewMutation } from './label-ingredient-review'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { checkLabelSet, labelOutputIssues, printWarning } from '@/lib/label-check'
 import {
   labelSide,
@@ -83,6 +84,7 @@ export function LabelPreviewDialog({
   onCreateLabel: () => void
   onReviewAllergens?: ReviewMutation
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const initialAssignment = assignedLabel(w, product, labelId)
   const initialDocument =
     initialAssignment.status === 'ok' ? initialAssignment.design : null
@@ -406,7 +408,7 @@ export function LabelPreviewDialog({
   }
 
   async function print() {
-    if (!doc || printBusy.current) return
+    if (!labelPrintingAllowed() || !doc || printBusy.current) return
     const scope = latest.current.settings[0]?.labelEditorScope
     printBusy.current = true
     const controller = selectedPrinter?.method !== 'qz' ? new AbortController() : undefined
@@ -659,7 +661,7 @@ export function LabelPreviewDialog({
               })}
             </details>
           )}
-          {doc && (
+          {labelPrinting && doc && (
             <section className="label-preview-print" aria-label="Print setup">
               <h3>Print setup</h3>
               {runDocument &&
@@ -712,12 +714,12 @@ export function LabelPreviewDialog({
               </p>
             </section>
           )}
-          {printBlocked && (
+          {labelPrinting && printBlocked && (
             <p className="warning-text" role="status">
               Printing blocked: {printBlocked}
             </p>
           )}
-          <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={canEdit ? onReviewAllergens : undefined} showHint={false} />
+          <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={labelPrinting && canEdit ? onReviewAllergens : undefined} showHint={false} />
         </div>
       </div>
     )
@@ -773,7 +775,7 @@ export function LabelPreviewDialog({
           </p>
         )}
         <footer className="button-row label-preview-actions">
-          {printCancel && <button type="button" className="btn secondary" onClick={() => printCancel.abort()}>Cancel preparation</button>}
+          {labelPrinting && printCancel && <button type="button" className="btn secondary" onClick={() => printCancel.abort()}>Cancel preparation</button>}
           <button
             className="btn secondary"
             disabled={busy}
@@ -781,14 +783,14 @@ export function LabelPreviewDialog({
           >
             Close
           </button>
-          <button
+          {labelPrinting && <button
             className="btn secondary"
             disabled={busy || !canEdit}
             onClick={onCreateLabel}
           >
             Create label
-          </button>
-          {assignment.status === 'ok' && (
+          </button>}
+          {labelPrinting && assignment.status === 'ok' && (
             <>
               <button
                 className="btn secondary"

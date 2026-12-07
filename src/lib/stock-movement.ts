@@ -10,7 +10,7 @@ type StockActivity =
     }
   | undefined
 
-export function stockMovementDirection(activity?: StockActivity) {
+export function stockMovementDirection(activity?: StockActivity): number {
   const type = typeof activity === 'string' ? activity : activity?.type
   switch (type) {
     case 'waste':
@@ -45,6 +45,10 @@ export function stockMovementDirection(activity?: StockActivity) {
         : typeof activity === 'object' && activity.ingredientId
           ? 1
           : 0
+    case 'basket_reversal':
+      return typeof activity === 'object' && typeof activity.originalMovementType === 'string' && ['usage', 'batch_consumption', 'assembly_consumption', 'production_receipt'].includes(activity.originalMovementType)
+        ? -stockMovementDirection(activity.originalMovementType)
+        : 0
     default:
       return 0
   }

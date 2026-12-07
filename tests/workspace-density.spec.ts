@@ -217,13 +217,19 @@ for (const { name, width, height, touch } of screens) {
       await save('booth-layouts')
 
       await page.goto(url('Labels'))
+      const labelPreviewOnly = !baseline && (touch || width <= 1024)
       await page
-        .getByRole('button', { name: `Preview/Print ${fixtureLabel.name}` })
+        .getByRole('button', { name: `${labelPreviewOnly ? 'View label' : 'Preview/Print'} ${fixtureLabel.name}` })
         .click()
       const output = page.getByLabel('Print & Export', { exact: true })
       const print = output.getByRole('button', { name: 'Print', exact: true })
-      await expect(print).toBeVisible()
-      if (!baseline) {
+      if (labelPreviewOnly) {
+        await expect(page.getByRole('region', { name: 'Label preview', exact: true })).toBeVisible()
+        await expect(print).toHaveCount(0)
+      } else {
+        await expect(print).toBeVisible()
+      }
+      if (!baseline && !labelPreviewOnly) {
         expect((await print.boundingBox())?.height).toBeGreaterThanOrEqual(
           touch ? 44 : 39,
         )

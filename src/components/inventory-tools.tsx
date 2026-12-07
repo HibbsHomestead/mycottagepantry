@@ -20,6 +20,7 @@ import {
   type BarcodeMatch,
 } from '@/lib/barcodes'
 import { ShelfLabels } from './shelf-labels'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { BarcodeScanner } from './barcode-scanner'
 import {
   Dialog,
@@ -69,6 +70,7 @@ export function InventoryTools({
     labelSelection: InventoryLabelSelection
   }) => ReactNode
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const items = workspace.ingredients,
     sessions = (workspace.inventory_counts || []).filter((s) => s.version !== 2)
   const [scanner, setScanner] = useState(false),
@@ -167,6 +169,7 @@ export function InventoryTools({
   }
   const selectedItems = items.filter((i) => selected.includes(i.id))
   function printSelected() {
+    if (!labelPrintingAllowed()) return
     if (!selectedItems.length) return
     setLocationLabels(false)
     setLabelItems(selectedItems)
@@ -280,7 +283,7 @@ export function InventoryTools({
           </ActionTip>
         </>
       )}
-      <ActionTip
+      {labelPrinting && <ActionTip
         label={
           selectedItems.length
             ? `Print shelf/bin labels (${selectedItems.length})`
@@ -309,8 +312,8 @@ export function InventoryTools({
             Shelf labels
           </span>
         </button>
-      </ActionTip>
-      {items.some((i) => i.storageLocation) && (
+      </ActionTip>}
+      {labelPrinting && items.some((i) => i.storageLocation) && (
         <ActionTip label="Location labels">
           <button
             className="btn secondary"
@@ -335,7 +338,7 @@ export function InventoryTools({
       {children({
         actions,
         labelSelection: {
-          active: selecting,
+          active: labelPrinting && selecting,
           selected: selectedItems.map((i) => i.id),
           onChange: (id, checked) =>
             setSelected((s) =>
@@ -356,7 +359,7 @@ export function InventoryTools({
       {scanner && (
         <BarcodeScanner onCode={found} onClose={() => setScanner(false)} />
       )}
-      {labelItems && (
+      {labelPrinting && labelItems && (
         <ShelfLabels
           items={labelItems}
           initialLocationOnly={locationLabels}
