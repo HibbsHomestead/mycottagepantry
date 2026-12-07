@@ -144,7 +144,7 @@ for (const [width, font] of [
     expect(saved.autoFit).toBe(true)
     expect(saved.minimumFontSize).toBe(5)
     await page
-      .getByRole('button', { name: 'Preview/Print', exact: true })
+      .getByRole('button', { name: width <= 1024 ? 'Preview label' : 'Preview/Print', exact: true })
       .click()
     const preview = page.locator(
       '.studio-print-preview [data-element="ingredients"] text',

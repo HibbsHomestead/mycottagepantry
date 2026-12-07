@@ -237,6 +237,30 @@ export function productionRequirements(
         source,
       })
   }
+  let prepAllocation = 0
+  const basketPrep: Item[] = []
+  const addRecipeInput = (item: Item, quantity: number, source: Item, path: string[] = []) => {
+    const recipes: Item[] | undefined = definition.basketPrepRecipes
+    if (!recipes || !item.compoundRecipeId || source.prepared) {
+      add('ingredient', item, quantity, source)
+      return
+    }
+    if (!quantity) return
+    const recipe = recipes.find((entry) => entry.id === item.compoundRecipeId)
+    if (!recipe || path.includes(recipe.id)) throw new Error(`${item.name}: review the linked prep recipe.`)
+    const scale = convert(quantity, item.unit, recipe.yieldUnit, item.conversions) / number(recipe.yield, 'Prep recipe yield', 0.000001)
+    basketPrep.push({ id: item.id, name: item.name, quantity, unit: item.unit, recipeId: recipe.id, recipeVersion: recipe.updatedAt ?? recipe.version })
+    for (const input of [
+      ...effectiveRecipeLines(recipe, recipes),
+      ...effectiveProductionSupplies(recipe, recipes).map((line) => ({ ...line, productionSupply: true })),
+    ]) {
+      const raw = inputs.find((entry) => entry.id === input.ingredientId)
+      if (!raw) throw new Error(`${item.name}: a prep ingredient is unavailable.`)
+      addRecipeInput(raw, scale * convert(input.quantity, input.unit, raw.unit, raw.conversions), input, [...path, recipe.id])
+    }
+    const allocations = costBreakdown(recipe, inputs, { recipes, multiplier: scale, historical: true })
+    prepAllocation += allocations.labor + allocations.overhead + allocations.packagingCost + allocations.waste
+  }
   let cost: {
     laborMinutes: number
     laborRate: number
@@ -297,7 +321,7 @@ export function productionRequirements(
         actual.materialWaste?.[i.id] || 0,
         'Material waste',
       )
-      add('ingredient', i, q + materialWaste, line)
+      addRecipeInput(i, q + materialWaste, line)
     }
     for (const line of packagingLines(p)) {
       const i = inputs.find((i) => i.id === line.ingredientId)!
@@ -357,6 +381,7 @@ export function productionRequirements(
           )
         : undefined,
     })
+    cost.overhead += prepAllocation
   }
-  return { requirements, cost, multiplier, output: good, waste }
+  return { requirements, cost, multiplier, output: good, waste, basketPrep }
 }

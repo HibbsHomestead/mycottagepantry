@@ -2,7 +2,7 @@ import { ItemDetailLayout } from './item-detail-layout'
 import { InventoryDetailTabs } from './inventory-detail-tabs'
 import { SubmissionForm } from './submission-form'
 import { FormErrorNotice } from './form-error-notice'
-import { inventoryQuantity } from '@/lib/inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity'
 import { ScopedCategorySelect } from './section-categories'
 import { ProductLinkImport } from './product-link-import'
 import { InventoryReviewNotice } from './inventory-review'
@@ -224,7 +224,7 @@ export function FabricDialog({
                         <small>On hand</small>
                         <strong>
                           {inventoryQuantity(
-                            convert(
+                            convertStockBalance(
                               item.quantity,
                               item.unit,
                               item.storageUnit || item.unit,
@@ -284,7 +284,7 @@ export function FabricDialog({
                   <dt>Available</dt>
                   <dd>
                     {inventoryQuantity(
-                      convert(
+                      convertStockBalance(
                         item.quantity,
                         item.unit,
                         item.storageUnit || item.unit,

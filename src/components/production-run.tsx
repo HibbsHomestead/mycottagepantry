@@ -6,7 +6,7 @@ import { ovenToday } from '../lib/oven-dates'
 import { workflowOf } from '../lib/product-workflows'
 import { productionDefinition } from '../lib/production'
 import { basketChecklist, basketChecklistIssues, checklistStages } from '../lib/production-checklist'
-import { basketAllocationIssues } from '../lib/basket-production'
+import { basketAllocationIssues, basketOutputState, basketOwnedWork, defaultBasketCoverage, inRunBasket } from '../lib/basket-production'
 import { BasketProductionWork } from './basket-production-work'
 import { ProductionBasketChecklist } from './production-basket-checklist'
 import { basketAssignments, eligibleBasketRuns, productionOrderInvoices } from '../lib/production-destinations'
@@ -17,11 +17,15 @@ import {
   productionRunLines,
 } from '../lib/production-run'
 import { LegacyProductionRun } from './legacy-production-run'
+import { blockingProductionRequirements, productionShortages, type ProductionShortage } from '../lib/production-shortages'
+import { ProductionShortagePanel } from './production-shortage-panel'
 import './production-run.css'
 
 type Props = ComponentProps<typeof LegacyProductionRun> & {
   onDirtyChange?: (dirty: boolean) => void
   initialReview?: boolean
+  initialShortages?: boolean
+  receiveShortage?: (data: Item) => Promise<unknown>
   heldDraft?: Item
   holdDraft?: (draft?: Item) => void
   initialEventId?: string
@@ -93,6 +97,8 @@ function RunEditor({
   busy,
   onDirtyChange,
   initialReview,
+  initialShortages,
+  receiveShortage,
   heldDraft,
   holdDraft,
   initialEventId,
@@ -115,10 +121,18 @@ function RunEditor({
     initial ? structuredClone(productionRunLines(initial)) : [blank(productId)],
   )
   const [review, setReview] = useState(!!initialReview && !heldDraft)
+  const [showShortages, setShowShortages] = useState(!!initialShortages)
+  const [shortageNext, setShortageNext] = useState('')
+  const shortageRef = useRef<HTMLDivElement>(null)
+  const stockPreviewRef = useRef<HTMLElement>(null)
   const [savedPlan, setSavedPlan] = useState(!!run && !legacyRunId && Number(run.revision) > 0)
   const [dirty, setDirty] = useState(!!heldDraft)
   const [error, setError] = useState('')
   const [reversalReason, setReversalReason] = useState('')
+  const [basketPreview, setBasketPreview] = useState<{ token: string; movements: Item[] }>()
+  const [overrideOpen, setOverrideOpen] = useState(false)
+  const [overrideReason, setOverrideReason] = useState('')
+  const [fulfilledOutside, setFulfilledOutside] = useState(false)
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -141,32 +155,43 @@ function RunEditor({
     )
     setDirty(true)
     setReview(false)
+    setBasketPreview(undefined)
   }
   let calculation: ReturnType<typeof combinedProductionRequirements> | undefined
   let setupError = ''
-  const prepared = lines.map((l) => {
+  const prepared = lines.reduce<Item[]>((previous, l) => {
     const product = state.products.find((p) => p.id === l.productId)
     try {
-      return {
+      const preparedLine = {
         ...l,
         definition:
           (product?.workflow !== 'kit' || terminal ? l.definition : undefined) ||
           (product && productionDefinition(product, state, l.mapping || {})),
       }
+      previous.push(!terminal && !l.basketPlan && (!savedPlan || inRunBasket(l)) ? defaultBasketCoverage(preparedLine, state, id, previous) : preparedLine)
     } catch (e) {
       setupError ||= (e as Error).message
-      return l
+      previous.push(l)
     }
-  })
+    return previous
+  }, [])
+  const coverageState = { ...state, batches: [...state.batches.filter((entry) => entry.id !== id), { ...state.batches.find((entry) => entry.id === id), id, name, status, lines: prepared }] }
+  const managed = prepared.some(inRunBasket)
+  const ownedWork = terminal ? [] : basketOwnedWork(prepared, coverageState, id)
+  let pull: ReturnType<typeof combinedProductionRequirements> | undefined
   try {
-    if (!terminal) calculation = combinedProductionRequirements(prepared, state)
+    if (!terminal) {
+      const available = basketOutputState(prepared, coverageState, id)
+      calculation = combinedProductionRequirements(prepared, available)
+      if (managed) pull = combinedProductionRequirements([...prepared, ...ownedWork.map((entry) => entry.line)], available)
+    }
   } catch (e) {
     setupError ||= (e as Error).message
   }
   const outputMissing = lines.some((line) => !!productionOutputIssue(line))
   const reviewIssues = productionReviewIssues(prepared.map((line, index) => ({
     ...line, name: line.name || state.products.find((product) => product.id === line.productId)?.name || `Product ${index + 1}`,
-  })), outputMissing ? undefined : calculation)
+  })), outputMissing || !calculation ? undefined : blockingProductionRequirements(calculation, prepared, state))
   const startIssues = [...new Set([
     setupError,
     ...(!lines.length ? ['Add at least one product.'] : []),
@@ -175,22 +200,46 @@ function RunEditor({
       : calculation?.products[index]?.error ? [calculation.products[index].error] : []),
   ].filter(Boolean))]
   const checklistIssues = terminal ? [] : basketChecklistIssues(prepared, state, checklistStages)
-  const allocationIssues = terminal ? [] : basketAllocationIssues(prepared, state, id)
-  const blockers = [...new Set([...startIssues, ...reviewIssues, ...checklistIssues, ...allocationIssues])]
-  const basket = prepared.length === 1 && prepared[0].definition?.product?.workflow === 'kit'
+  const allocationIssues = terminal ? [] : basketAllocationIssues(prepared, coverageState, id)
+  const componentIssues = managed ? ownedWork.flatMap(({ line }) => {
+    const check = combinedProductionRequirements([line], state)
+    return check.costKnown ? [] : [`${line.name}: verify component material costs.`]
+  }) : []
+  const blockers = [...new Set([...startIssues, ...reviewIssues, ...checklistIssues, ...allocationIssues, ...componentIssues])]
+  const shortages = productionShortages({ id, name, status, lines: prepared }, coverageState)
+  const basket = prepared.length > 0 && prepared.every((line) => line.definition?.product?.workflow === 'kit')
   const mixed = basket && isMixedPack(prepared[0].definition?.product)
   const assemblyName = mixed ? 'mixed pack' : 'basket'
   const reviewPending = basketChecklistIssues(prepared, state, ['reviewed'])
-  const reviewing = started && review
+  const reviewing = started && review && !managed
   const making = basket && allocationIssues.length > 0
   const currentStep = status === 'completed' || reviewing ? 4 : started ? 3 : savedPlan && !dirty ? 2 : 1
-  const workStep = making && started && !reviewing ? 2 : currentStep
+  const workStep = making && !managed && started && !reviewing ? 2 : currentStep
   function focusOutput() {
     setReview(false)
     requestAnimationFrame(() => {
       const field = editorRef.current?.querySelector<HTMLInputElement>('[data-output-input][aria-invalid="true"], [data-output-input]')
       const invalid = editorRef.current?.querySelector<HTMLInputElement>('[data-output-input][aria-invalid="true"]')
       ;(invalid || field)?.focus()
+    })
+  }
+  function showShortageList() {
+    setShowShortages(true)
+    requestAnimationFrame(() => shortageRef.current?.querySelector<HTMLElement>('h4')?.focus())
+  }
+  function focusPlan(entry: ProductionShortage, target: 'coverage' | 'link' | 'quantity') {
+    setReview(false)
+    requestAnimationFrame(() => {
+      const fields = Array.from(editorRef.current?.querySelectorAll<HTMLFieldSetElement>('[data-production-line]') || [])
+      const line = fields.find((field) => field.dataset.productionLine === entry.lineId) || fields[0]
+      const coverage = Array.from(line?.querySelectorAll<HTMLDetailsElement>('[data-coverage-item]') || []).find((field) => field.dataset.coverageItem === entry.itemId)
+      const choice = target === 'link' ? 'linked' : 'inRun'
+      const field = target === 'quantity' ? line?.querySelector<HTMLElement>('[data-planned-quantity]') : (coverage?.querySelector<HTMLElement>(`[data-coverage-choice="${choice}"]:not(:disabled)`) || coverage?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)'))
+      if (!field) return
+      for (let ancestor = field.parentElement; ancestor && ancestor !== editorRef.current; ancestor = ancestor.parentElement) {
+        if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
+      }
+      field.focus()
     })
   }
   function focusMaterials() {
@@ -212,7 +261,7 @@ function RunEditor({
       (l.laborMinutes !== '' && l.laborMinutes != null)
     )
   }
-  async function act(action: string, nextStatus = status, planContents = false) {
+  async function act(action: string, nextStatus = status, planContents = false, postingOverride = false) {
     if (saving.current) return
     saving.current = true
     setError('')
@@ -225,14 +274,24 @@ function RunEditor({
         eventId,
         orderId,
         note,
-        lines,
+        lines: planContents ? prepared : lines,
         ...(planContents ? { planContents: true } : {}),
-        reason: reversalReason,
+        reason: action === 'productionBasketClose' ? overrideReason : reversalReason,
+        ...(postingOverride ? { overrideReason } : {}),
+        fulfilledOutside,
+        previewToken: action === 'productionComplete' ? basketPreview?.token : undefined,
         status: nextStatus,
         expectedRevision: revision,
         legacyRunId:
           run && id !== run.id ? undefined : run?.legacyRunId || legacyRunId,
       })
+      if (action === 'productionBasketPreview') {
+        const preview = (result as { basketPreview?: typeof basketPreview } | undefined)?.basketPreview
+        if (!preview) throw new Error('Stock preview could not be loaded.')
+        setBasketPreview(preview)
+        requestAnimationFrame(() => stockPreviewRef.current?.querySelector<HTMLElement>('h3')?.focus())
+        return
+      }
       const confirmed = (result as { workspace?: { batches?: Item[] } } | undefined)?.workspace?.batches?.find((entry) => entry.id === id)
       setRevision(confirmed?.revision ?? revision + 1)
       if (confirmed) setLines(productionRunLines(confirmed))
@@ -240,8 +299,10 @@ function RunEditor({
       setSavedPlan(true)
       setDirty(false)
       setReview(false)
+      setBasketPreview(undefined)
+      setOverrideOpen(false)
       setStatus(
-        action === 'productionComplete'
+        action === 'productionComplete' || action === 'productionBasketClose'
           ? 'completed'
           : action === 'productionCancel'
             ? 'canceled'
@@ -281,20 +342,38 @@ function RunEditor({
   return (
     <div className="production-run multi-production-run" ref={editorRef}>
       {returnToBasket && <button type="button" disabled={busy || dirty} className="btn secondary" onClick={returnToBasket}>Back to basket</button>}
+      {!terminal && !!shortages.length && !showShortages && <button type="button" className="btn production-resolve-button" onClick={showShortageList}>Resolve shortages · {shortages.length}</button>}
+      {!terminal && savedPlan && !dirty && !!checklistIssues.length && <button type="button" className="btn secondary production-resolve-button" onClick={() => {
+        const checklist = editorRef.current?.querySelector<HTMLDetailsElement>('[data-run-checklist]')
+        if (checklist) { checklist.open = true; checklist.querySelector<HTMLElement>('summary')?.focus() }
+      }}>Review basket checklist</button>}
+      {!terminal && showShortages && <div ref={shortageRef}><ProductionShortagePanel run={{ id, name }} state={state} shortages={shortages}
+        canShop={savedPlan && !dirty && canRecordActuals} canReceive={canRecordActuals && !!receiveShortage}
+        receipt={async (data) => { await receiveShortage?.(data); setBasketPreview(undefined) }}
+        openLinkedRun={dirty ? undefined : openLinkedRun} editPlan={canEdit ? focusPlan : undefined}
+        reviewPreparation={started && canRecordActuals ? focusMaterials : undefined}
+        proceed={canFinalize && managed ? () => {
+          setShortageNext('')
+          if (!started) { setShortageNext('Save and start this run, then record its actual output.'); return }
+          if (outputMissing) { focusOutput(); return }
+          if (dirty) { setShortageNext('Save actuals as draft before previewing stock movements.'); return }
+          if (blockers.length) { setShortageNext('Finish the blocking requirements before posting.'); return }
+          void act('productionBasketPreview')
+        } : undefined} />{shortageNext && <p role="status">{shortageNext}</p>}</div>}
       {status !== 'canceled' && <ol className="production-steps" aria-label="Production steps">
-        {(basket ? ['Plan', 'Make contents', 'Pack baskets', 'Review & finalize'] : ['Plan', 'Start', 'Record output', 'Review & finalize']).map((step, index) => <li key={step} aria-current={workStep === index + 1 && status !== 'completed' ? 'step' : undefined}>
+        {(basket && !managed ? ['Plan', 'Make contents', 'Pack baskets', 'Review & finalize'] : ['Plan', 'Start', 'Record output', 'Review & finalize']).map((step, index) => <li key={step} aria-current={workStep === index + 1 && status !== 'completed' ? 'step' : undefined}>
           <strong>{index + 1} — {step}</strong>
           <small>{status === 'completed' || workStep > index + 1 ? 'Complete' : workStep === index + 1 ? 'Current step' : 'Upcoming'}</small>
         </li>)}
       </ol>}
-      <h3 tabIndex={-1} ref={headingRef}>{status === 'completed' ? 'Recorded result' : status === 'canceled' ? 'Cancelled run' : reviewing ? 'Review & finalize' : started ? basket ? making ? 'Make contents' : 'Pack baskets' : 'Record output' : currentStep === 2 ? 'Start the saved plan' : 'Plan production'}</h3>
+      <h3 tabIndex={-1} ref={headingRef}>{status === 'completed' ? 'Recorded result' : status === 'canceled' ? 'Cancelled run' : reviewing ? 'Review & finalize' : started ? basket && !managed ? making ? 'Make contents' : 'Pack baskets' : 'Record output' : currentStep === 2 ? 'Start the saved plan' : 'Plan production'}</h3>
       {dirty && holdDraft && finalRun && <div className="calculation-box">
         <p>Closing keeps these unsaved changes available on this page. Save the run to keep them after a reload.</p>
         <button type="button" className="btn secondary" disabled={busy} onClick={() => {
           setName(finalRun.name); setDate(finalRun.date); setDueDate(finalRun.dueDate || ''); setEventId(finalRun.eventId || ''); setOrderId(finalRun.orderId || ''); setNote(finalRun.note || ''); setRevision(Number(finalRun.revision || 0)); setLines(productionRunLines(finalRun)); setDirty(false); setError(''); setReview(false)
         }}>Discard unsaved changes</button>
       </div>}
-      {!terminal && !reviewing && <p>{started ? 'Enter actual good and rejected output for every product. Saving output does not post stock.' : 'Save the plan first. Starting the run does not finalize it, reserve materials or move stock.'}</p>}
+      {!terminal && !reviewing && <p>{started ? managed ? 'Saving actuals as a draft does not post stock. Recording and confirming output posts stock, packs the baskets, and finalizes this run.' : 'Enter actual good and rejected output for every product. Saving output does not post stock.' : 'Save the plan first. Starting the run does not finalize it, reserve materials or move stock.'}</p>}
       <p>
         <strong>
           {status === 'completed'
@@ -386,7 +465,7 @@ function RunEditor({
           product && workflowOf(product) !== 'kit' && !product.bom && !product.unpackagedOutput
         const snapshot = l.costSnapshot
         return (
-          <fieldset key={l.id} className="production-product-line">
+          <fieldset key={l.id} className="production-product-line" data-production-line={l.id}>
             <legend>
               {product?.name || l.name || `Product ${index + 1}`}
             </legend>
@@ -406,7 +485,7 @@ function RunEditor({
                       )
                     )
                       return
-                    change(l.id, { ...blank(e.target.value), id: l.id })
+                    change(l.id, { ...blank(e.target.value), id: l.id, basketMode: managed ? 'in-run' : undefined, basketPlan: undefined })
                   }}
                 >
                   <option value="">Choose product</option>
@@ -415,7 +494,7 @@ function RunEditor({
                       (p) =>
                         !p.archived &&
                         ['food', 'handmade', 'kit'].includes(workflowOf(p)) &&
-                        (workflowOf(p) !== 'kit' || lines.length === 1 || p.id === l.productId),
+                        (lines.length === 1 || p.id === l.productId || (managed ? workflowOf(p) === 'kit' && !isMixedPack(p) : workflowOf(p) !== 'kit')),
                     )
                     .map((p) => (
                       <option key={p.id} value={p.id}>
@@ -431,6 +510,7 @@ function RunEditor({
                   min="1"
                   step="1"
                   value={l.quantity}
+                  data-planned-quantity
                   disabled={!canEdit}
                   onChange={(e) => change(l.id, { quantity: e.target.value })}
                 />
@@ -605,9 +685,13 @@ function RunEditor({
             )}
             </details>
             {product?.workflow === 'kit' && <>
-              <BasketProductionWork line={l} state={state} parentId={id} open={dirty ? undefined : openLinkedRun} disabled={busy} change={canEdit && !terminal && basket ? (basketPlan) => change(l.id, { basketPlan }) : undefined} />
+              {canEdit && !mixed && !inRunBasket(prepared[index]) && <button type="button" className="btn secondary" onClick={() => {
+                setLines(prepared.reduce<Item[]>((previous, entry) => [...previous, inRunBasket(entry) ? entry : defaultBasketCoverage(entry, state, id, previous)], []))
+                setDirty(true)
+              }}>Use in-run component coverage</button>}
+              <BasketProductionWork line={prepared[index]} state={coverageState} parentId={id} open={dirty ? undefined : openLinkedRun} resolveShortages={shortages.length ? showShortageList : undefined} disabled={busy} change={canEdit && !terminal && basket ? (basketPlan) => change(l.id, { basketPlan, basketMode: prepared[index].basketMode, basketProductionDefinitions: undefined }) : undefined} />
               {!savedPlan && <div><strong>Outer packaging and supplies</strong><ul>{basketChecklist(prepared[index], state, 'reviewed').filter((entry) => entry.supply).map((entry) => <li key={entry.key}>{entry.name}: {entry.required} {entry.unit} required</li>)}</ul></div>}
-              {finalRun && !dirty && <ProductionBasketChecklist run={finalRun} line={l} state={state} busy={busy} stage={terminal ? 'packed' : started ? making ? 'picked' : 'packed' : 'reviewed'} save={canRecordActuals ? async (data) => {
+              {finalRun && !dirty && (!managed || !started || terminal || reviewPending.length > 0) && <ProductionBasketChecklist run={finalRun} line={l} state={state} busy={busy} resolveShortages={shortages.length ? showShortageList : undefined} stage={terminal ? 'packed' : started && !managed ? making ? 'picked' : 'packed' : 'reviewed'} save={canRecordActuals ? async (data) => {
                 const result = await mutate('productionChecklist', 'batches', { ...data, id, name }) as { workspace?: { batches?: Item[] } }
                 const updated = result?.workspace?.batches?.find((entry) => entry.id === id)
                 if (updated) { setLines(productionRunLines(updated)); setRevision(updated.revision) }
@@ -834,7 +918,7 @@ function RunEditor({
           </fieldset>
         )
       })}
-      {canEdit && !reviewing && !basket && (
+      {canEdit && !reviewing && (!basket || managed) && (
         <button
           type="button"
           className={started ? 'text-button' : 'btn secondary'}
@@ -844,12 +928,13 @@ function RunEditor({
             setReview(false)
           }}
         >
-          Add product
+          {managed ? 'Add basket' : 'Add product'}
         </button>
       )}
       {!terminal && !reviewing && (
         <details open={!started}>
-          <summary>Combined material requirements</summary>
+          <summary>{managed ? 'Whole-run ingredient and material pull list' : 'Combined material requirements'}</summary>
+          {!!shortages.length && <button type="button" className="btn secondary production-resolve-button" onClick={showShortageList}>Resolve shortages · {shortages.length}</button>}
           <p>
             Preview only: no stock reserved, consumed or received before
             finalization. Current stock is shared with other work.
@@ -870,7 +955,7 @@ function RunEditor({
                     </tr>
                   </thead>
                   <tbody>
-                    {calculation.requirements.map((r) => (
+                    {(pull ? pull.requirements.filter((entry) => entry.kind === 'ingredient') : calculation.requirements).map((r) => (
                       <tr key={r.id}>
                         <td>{r.name}</td>
                         <td>
@@ -883,7 +968,7 @@ function RunEditor({
                         </td>
                         <td>
                           {r.tracked && r.quantity > r.available + 1e-8
-                            ? 'Shortage'
+                            ? `${Number((r.quantity - r.available).toFixed(6))} ${r.unit} short${shortages.some((entry) => entry.itemId === r.itemId && entry.warning) ? ' · warning only' : ''}`
                             : 'Available'}
                         </td>
                         <td>
@@ -928,6 +1013,7 @@ function RunEditor({
                   : 'Incomplete · Known estimated subtotal: '}
                 {money(calculation.total)}
               </p>
+              {managed && ownedWork.flatMap(({ line }) => combinedProductionRequirements([line], state).products.flatMap((entry) => 'basketPrep' in entry && Array.isArray(entry.basketPrep) ? entry.basketPrep.map((prep: Item, index) => <p key={`${line.id}:${prep.id}:${index}`}>Make in run: {Number(prep.quantity.toFixed(6))} {prep.unit} {prep.name} for {line.name}. Its raw inputs are included above.</p>) : []))}
               <p>
                 Finished components use recorded inventory valuation when
                 available; otherwise the current All Products estimate is
@@ -972,15 +1058,31 @@ function RunEditor({
       {terminal && (
         <>
           <p>
-            {status === 'completed'
+            {status === 'completed' && finalRun?.basketOverride?.posted === false
+              ? `Finalized without posting stock. Reason: ${finalRun.basketOverride.reason}`
+              : status === 'completed'
               ? `Finalized ${finalRun?.completedAt || ''} by ${finalRun?.finalizedBy || 'recorded operator'}. Actual run cost: ${money(finalRun?.historicalCost || 0)}.`
             : basket ? 'Basket cancelled. Any linked component production remains as recorded; no component stock was reversed.' : 'Cancelled. No stock was posted.'}
           </p>
           <p>
             Posted quantities, usage and costs are read-only. Corrections use
-            linked adjustments. Handmade-only runs support whole-run reversal;
-            food and mixed runs require separately linked stock corrections.
+            linked adjustments or a whole-run reversal where supported.
           </p>
+          {!!finalRun?.componentBatches?.length && <details open>
+            <summary>Component batches and ingredient usage</summary>
+            {finalRun.componentBatches.map((component: Item) => <details key={component.id}>
+              <summary>{component.name} · {component.actualYield} made · {money(component.historicalCost)} · {lines.find((line) => line.id === component.basketLineId)?.name}</summary>
+              <p>Batch {component.batchPostingId} · Run {component.runId} · {component.definition?.recipe ? `Recipe ${component.definition.recipe.name} · ${component.definition.recipe.updatedAt || component.definition.recipe.version || 'pinned recipe snapshot'} · yield ${component.definition.recipe.yield} ${component.definition.recipe.yieldUnit}` : 'Pinned material design'}</p>
+              {component.basketPrep?.map((prep: Item, index: number) => <p key={`${prep.id}:${index}`}>{Number(prep.quantity.toFixed(6))} {prep.unit} {prep.name} made from its pinned sub-recipe.</p>)}
+              <ul>{component.usage?.map((entry: Item) => <li key={entry.id}>{entry.name}: {Number(entry.quantity.toFixed(6))} {entry.unit} · {money(entry.cost)}</li>)}</ul>
+            </details>)}
+          </details>}
+          {lines.flatMap((line) => (line.linkedComponentBatches || []).map((source: Item) => <p key={`${line.id}:${source.runId}:${source.lineId}`}>{line.name}: {source.quantity} packages from {source.name}{openLinkedRun && <button type="button" className="text-button" onClick={() => { const sourceRun = state.batches.find((entry) => entry.id === source.runId); if (sourceRun) openLinkedRun(sourceRun) }}>View component run</button>}</p>))}
+          {finalRun?.basketPosting && state.ledger.some((entry) => entry.batchId === id && entry.type === 'basket_reversal') && <p>Stock posting reversed. {state.ledger.find((entry) => entry.batchId === id && entry.type === 'basket_reversal')?.reason}</p>}
+          {!!finalRun?.basketPosting?.balances?.some((balance: Item) => balance.table === 'ingredients' && Number(state.ingredients.find((entry) => entry.id === balance.id)?.quantity) < 0) && <details>
+            <summary>Negative stock to reconcile</summary>
+            <ul>{finalRun.basketPosting.balances.flatMap((balance: Item) => { const item = balance.table === 'ingredients' && state.ingredients.find((entry) => entry.id === balance.id && Number(entry.quantity) < 0); return item ? [<li key={item.id}>{item.name}: {item.quantity} {item.unit} · <a href="#Inventory">Open inventory</a></li>] : [] })}</ul>
+          </details>}
           {['Owner', 'Manager'].includes(role) && (
             <button type="button" className="btn secondary" onClick={duplicate}>
               Duplicate as new draft
@@ -990,7 +1092,7 @@ function RunEditor({
       )}
       {status === 'completed' &&
         ['Owner', 'Manager'].includes(role) &&
-        lines.every((l) => l.definition?.product?.workflow === 'handmade') && (
+        (finalRun?.basketPosting ? !state.ledger.some((entry) => entry.batchId === id && entry.type === 'basket_reversal') : lines.every((l) => l.definition?.product?.workflow === 'handmade')) && (
           <section>
             <label>
               Reason for whole-run reversal
@@ -1021,11 +1123,34 @@ function RunEditor({
             <p key={index}>
               {entry.at} · {entry.event} · {entry.actor}
               {entry.revision ? ` · revision ${entry.revision}` : ''}
+              {entry.reason ? ` · ${entry.reason}` : ''}
+              {entry.prior?.status ? ` · Before: ${entry.prior.status}, revision ${entry.prior.revision}` : ''}
             </p>
           ))}
         </details>
       )}
       {terminal && error && <FormErrorNotice message={error} />}
+      {!terminal && basketPreview && <section ref={stockPreviewRef} className="calculation-box production-shortages-preview" aria-label="Stock movement preview">
+        <h3 tabIndex={-1}>Confirm stock movements</h3>
+        <p>These movements post together and finalize the run. Negative ingredient balances need reconciliation after posting.</p>
+        <div className="table-scroll"><table><thead><tr><th>Item</th><th>Movement</th><th>Quantity</th><th>Value</th><th>After run</th></tr></thead><tbody>
+          {basketPreview.movements.map((movement) => <tr key={movement.id}>
+            <td>{movement.name}</td><td>{movement.type === 'production_receipt' ? 'Finished stock in' : movement.type === 'assembly_consumption' ? 'Finished stock out for packing' : 'Ingredient/material used'}</td>
+            <td>{movement.quantity > 0 ? '+' : ''}{Number(movement.quantity.toFixed(6))} {movement.unit}</td><td>{money(movement.amount)}</td><td>{Number(movement.resultingQuantity.toFixed(6))} {movement.unit}{movement.resultingQuantity < 0 && <strong className="warning-text"> · Negative stock</strong>}</td>
+          </tr>)}
+        </tbody></table></div>
+        <div className="actions"><button type="button" className="btn" disabled={busy || dirty} onClick={() => void act('productionComplete', 'completed', false, overrideOpen)}>Confirm and post stock</button><button type="button" className="btn secondary" onClick={() => setBasketPreview(undefined)}>Back without posting</button></div>
+      </section>}
+      {!terminal && basket && canEdit && savedPlan && <details open={overrideOpen} onToggle={(event) => {
+        if (event.currentTarget.open !== overrideOpen) { setOverrideOpen(event.currentTarget.open); setBasketPreview(undefined) }
+      }}>
+        <summary>Finalize a past or externally fulfilled basket</summary>
+        <p>Posting stock after manually adjusting inventory can double count. Choose the no-post option to close the run without moving stock or recording costs.</p>
+        <label><input type="checkbox" checked={fulfilledOutside} onChange={(event) => { setFulfilledOutside(event.target.checked); setBasketPreview(undefined) }} /> Fulfilled outside this app</label>
+        <label>Override reason<input value={overrideReason} maxLength={2000} onChange={(event) => { setOverrideReason(event.target.value); setBasketPreview(undefined) }} /></label>
+        <div className="actions"><button type="button" className="btn secondary" disabled={busy || !overrideReason.trim()} onClick={() => void act('productionBasketClose')}>Finalize without posting stock</button>
+          <button type="button" className="btn secondary" disabled={busy || !overrideReason.trim() || dirty || outputMissing} onClick={() => void act('productionBasketPreview', status, false, true)}>Record output and post stock</button></div>
+      </details>}
       {!terminal && (
         <div className="production-step-actions">
           {started && blockers.length > 0 && <div className="calculation-box" aria-label="Requirements before finalization">
@@ -1069,11 +1194,12 @@ function RunEditor({
                 } else void act(canEdit ? 'productionSave' : 'productionRecordActuals')
               }}
             >
-              {basket ? `Save actual ${assemblyName}s` : 'Save output'}
+              {managed ? 'Save actuals as draft' : basket ? `Save actual ${assemblyName}s` : 'Save output'}
             </button>
           )}
           {started && !reviewing && canEdit && basket && <button type="button" className="btn secondary" disabled={busy} onClick={() => void act('productionSave', status, true)}>Save {assemblyName} &amp; component plan</button>}
-          {started && canFinalize && !blockers.length && !dirty && (
+          {started && managed && canFinalize && !blockers.length && !dirty && !basketPreview && !overrideOpen && <button type="button" className="btn" disabled={busy} onClick={() => void act('productionBasketPreview')}>Record output and post stock</button>}
+          {started && !managed && canFinalize && !blockers.length && !dirty && (
             <button
               type="button"
               className="btn"

@@ -1,4 +1,5 @@
 import { FormErrorNotice } from './form-error-notice'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { useEffect, useRef, useState } from 'react'
 import {
   Dialog,
@@ -32,6 +33,7 @@ export function ShelfLabels({
   onSave: (profile: ShelfMedia) => Promise<void>
   onClose: () => void
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const [media, setMedia] = useState(defaultShelfMedia),
     [fields, setFields] = useState<ShelfFields>({
       location: true,
@@ -136,6 +138,7 @@ export function ShelfLabels({
       (i) => (fields.qr || (fields.barcode && i.barcode)) && !graphics[i.id],
     )
   async function exportFiles(pdf: boolean) {
+    if (!labelPrintingAllowed()) return
     setError('')
     setBusy(true)
     try {
@@ -212,6 +215,7 @@ export function ShelfLabels({
       setBusy(false)
     }
   }
+  if (!labelPrinting) return null
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent presentation="inventory" className="inventory-tool-dialog">

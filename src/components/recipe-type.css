@@ -18,6 +18,18 @@
 .recipe-type-review {
   margin-block: 0 12px;
 }
+.catalog-toolbar > .recipe-import-trigger {
+  display: none;
+}
+@media (max-width: 820px), (max-width: 1024px) and (pointer: coarse) {
+  .catalog-toolbar > .recipe-import-trigger {
+    display: inline-flex;
+    min-height: 44px;
+  }
+  .workspace-menu .recipe-import-menu-item {
+    display: none;
+  }
+}
 @media (max-width: 700px) {
   .workspace-standard .catalog-toolbar .recipe-create-actions {
     flex-basis: 100%;

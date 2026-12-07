@@ -845,6 +845,7 @@ export default async (req: Request, context: Context) => {
     const state: Workspace = {}
     const lastIngredientStock = new Map<string, { unit: string; quantity: number; usedAs: string }>()
     const preparedWrites = new Set<string>()
+    const basketDeficitWrites = new Set<string>()
     let productReviewSaved = false
     const authorizePreparedWrite = (id: string) => {
       preparedWrites.add(id)
@@ -1039,6 +1040,13 @@ export default async (req: Request, context: Context) => {
       } else if (table === 'ingredients') {
         const authorized = preparedWrites.delete(item.id)
         const previous = lastIngredientStock.get(item.id)
+        const basketDeficitAuthorized = basketDeficitWrites.delete(item.id)
+        if (Number(item.quantity) < 0) {
+          const priorQuantity = previous?.quantity ?? 0
+          if (!basketDeficitAuthorized && (priorQuantity >= 0 || Number(item.quantity) < priorQuantity))
+            throw new Error('Only confirmed basket component production can create a stock deficit.')
+          item.basketStockDeficit = true
+        } else delete item.basketStockDeficit
         if (activePrepLots(state.lots, item.id).length) {
           if (
             !previous ||
@@ -1053,10 +1061,14 @@ export default async (req: Request, context: Context) => {
             throw new Error('This item has prepared stock. Select a stock source in production, or reverse untouched prep before reducing its stock here.')
           prepStockBalance(item, state.lots)
         }
+        if (basketDeficitAuthorized)
+          await client.query("SELECT set_config('app.basket_deficit_ingredient', $1, true)", [item.id])
         await client.query(
           `INSERT INTO ingredients(id,business_id,data,quantity,cost) VALUES($1,$2,$3,$4,$5) ON CONFLICT(business_id,id) DO UPDATE SET data=$3,quantity=$4,cost=$5,updated_at=NOW()`,
           [item.id, org, JSON.stringify(item), item.quantity, item.cost],
         )
+        if (basketDeficitAuthorized)
+          await client.query("SELECT set_config('app.basket_deficit_ingredient', '', true)")
         lastIngredientStock.set(item.id, { unit: item.unit, quantity: Number(item.quantity), usedAs: item.usedAs || 'ingredient' })
         await saveCatalogAcceptance(client, org, item)
       } else if (
@@ -2891,6 +2903,8 @@ export default async (req: Request, context: Context) => {
         })
     }
     let priceTaxResult: { updated: number; failed: number } | undefined
+    let basketPreview: { token: string; movements: Item[] } | undefined
+    let basketClosedWithoutPosting = false
     if (req.method === 'POST') {
       const { action, table, data } = await req.json()
       if (eventTables.includes(table) && !String(action).startsWith('event'))
@@ -2925,6 +2939,7 @@ export default async (req: Request, context: Context) => {
           'complete',
           'productionComplete',
           'productionRecordActuals',
+          'productionBasketPreview',
           'productionChecklist',
           'receive',
           'adjust',
@@ -3248,6 +3263,9 @@ export default async (req: Request, context: Context) => {
         await handleProduction(action, table, data, {
           ...stockContext(),
           audit,
+          canOverrideBasket: ['Owner', 'Manager'].includes(role),
+          allowBasketDeficit: (id) => { basketDeficitWrites.add(id) },
+          basketPreview: (preview) => { basketPreview = preview },
           assertProductAccess: (product) => {
             if (
               moduleAccess &&
@@ -3268,6 +3286,11 @@ export default async (req: Request, context: Context) => {
           },
         })
       ) {
+        if (basketPreview) {
+          await client.query('ROLLBACK')
+          return Response.json({ basketPreview }, { headers: { 'Cache-Control': 'no-store' } })
+        }
+        basketClosedWithoutPosting = action === 'productionBasketClose'
         // Product production and assembly post atomically under the workspace lock.
       } else if (
         await handleAddItem(action, table, data, {
@@ -5462,6 +5485,7 @@ export default async (req: Request, context: Context) => {
               data.receivedDate,
               data.purchaseDate,
               data.productDetails,
+              ...(action === 'receive' && data.expectedInventoryRevision !== undefined ? [data.expectedInventoryRevision] : []),
               ...(action === 'adjust' &&
               (data.adjustmentMode !== undefined ||
                 data.expectedInventoryRevision !== undefined)
@@ -5481,6 +5505,8 @@ export default async (req: Request, context: Context) => {
         } else {
           const i = state.ingredients.find((i) => i.id === data.id)
           if (!i) throw new Error('Ingredient not found.')
+          if (action === 'receive' && data.expectedInventoryRevision !== undefined && data.expectedInventoryRevision !== inventoryRevision(i, state.ledger))
+            throw new Error('Stock changed after this receipt was opened. Cancel and reopen Add stock to review the new balance.')
           if (data.receivedDate) validateDate(data.receivedDate)
           if (data.purchaseDate) validateDate(data.purchaseDate)
           if (action === 'receive' && data.productDetails)
@@ -5505,7 +5531,9 @@ export default async (req: Request, context: Context) => {
             const price = number(data.price, 'Price')
             change = convert(q, data.unit, i.unit, i.conversions)
             costChange = price
-            i.cost = (i.quantity * i.cost + price) / (i.quantity + change)
+            i.cost = i.quantity < 0
+              ? (i.quantity + change > 0 ? price / change : i.cost)
+              : (i.quantity * i.cost + price) / (i.quantity + change)
             i.currentCost = price / change
             i.needsCostSetup = false
             i.purchaseQuantity = q
@@ -5539,7 +5567,7 @@ export default async (req: Request, context: Context) => {
             change = adjustment.change
             costChange = change * i.cost
           }
-          if (i.quantity + change < 0)
+          if (i.quantity + change < 0 && action !== 'receive')
             throw new Error(
               'Insufficient stock. Reduce the adjustment or receive stock first.',
             )
@@ -6036,10 +6064,15 @@ export default async (req: Request, context: Context) => {
             true,
           )
       }
-    if (!metadataOnly) rollup(result)
-    if (!metadataOnly && !priceTaxResult && !productReviewSaved)
-      for (const i of result.ingredients.filter((i) => i.compoundRecipeId))
-        await save('ingredients', i)
+    if (!metadataOnly) {
+      const compound = result.ingredients.filter((item) => item.compoundRecipeId)
+      const rollupValues = (item: Item) => JSON.stringify([item.currentCost, item.componentAllergens, item.componentReviewed])
+      const beforeRollup = new Map(compound.map((item) => [item.id, rollupValues(item)]))
+      rollup(result)
+      if (!priceTaxResult && !productReviewSaved && !basketClosedWithoutPosting)
+        for (const item of compound)
+          if (beforeRollup.get(item.id) !== rollupValues(item)) await save('ingredients', item)
+    }
     if (result.settings[0]) {
       const photoGrant = await photoPilotGrant(client, org, user?.id)
       result.settings[0].packagePhotoExtractionAllowed =

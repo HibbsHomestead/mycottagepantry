@@ -1,4 +1,5 @@
 import { ItemRestocking } from './item-restocking'
+import { useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { StockPrepPanel } from './stock-prep'
 import { prepMovementLabels } from '@/lib/stock-prep'
 import { minimumOrder } from '@/lib/item-restocking'
@@ -7,7 +8,7 @@ import { ItemDeleteButton } from './item-deletion'
 import { CatalogAction } from './catalog-controls'
 import { InventoryDetailTabs } from './inventory-detail-tabs'
 import { Pencil, Printer, PackagePlus, SlidersHorizontal } from 'lucide-react'
-import { inventoryQuantity } from '@/lib/inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity'
 import { workspaceCategorySettings } from '@/lib/section-categories'
 import { ScopedCategorySelect, pantryCategoryScope } from './section-categories'
 import { IngredientPurchaseSetup } from './ingredient-purchase-setup'
@@ -168,6 +169,7 @@ export function IngredientDetail({
   save: (action: string, data: any) => Promise<void>
   onWorkspace: (w: Workspace) => void
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const [editTab, setEditTab] = useState('details')
   const [detailTab, setDetailTab] = useState('inventory')
   const [calculationOpen, setCalculationOpen] = useState(false)
@@ -1209,7 +1211,7 @@ export function IngredientDetail({
                         <p className="form-hint">
                           Current balance:{' '}
                           {inventoryQuantity(
-                            convert(
+                            convertStockBalance(
                               i.quantity,
                               i.unit,
                               display.unit,
@@ -1566,7 +1568,7 @@ export function IngredientDetail({
                           <strong>
                             <Measure>
                               {() =>
-                                `${inventoryQuantity(convert(i.quantity || 0, i.unit, display.unit, i.conversions))}`
+                                `${inventoryQuantity(convertStockBalance(i.quantity || 0, i.unit, display.unit, i.conversions))}`
                               }
                             </Measure>{' '}
                             {display.unit}
@@ -2155,12 +2157,12 @@ export function IngredientDetail({
             >
               <Pencil size={18} />
             </CatalogAction>
-            <CatalogAction
+            {labelPrinting && <CatalogAction
               label="Print shelf/bin label"
               onClick={() => open('shelf-label', i)}
             >
               <Printer size={18} />
-            </CatalogAction>
+            </CatalogAction>}
           </footer>
         )}
         {(editing || offerEdit) && (

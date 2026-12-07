@@ -1,5 +1,7 @@
 # Label printing
 
+Completed labels are view-only on phones and tablets. Printing, reprinting, printer setup, and label PDF/PNG export are desktop-only, including inventory shelf/bin labels. The compact-device printing switch in `src/lib/label-print-access.ts` is off. The workspace treats viewports 1024 CSS px or narrower, or a coarse primary pointer, as compact. This is a presentation rule, not an authorization boundary.
+
 Product Preview Label and Print Label actions open the same read-only modal in the current app tab. It displays the explicitly assigned saved design, populated product data, physical dimensions, zoom, quantity and existing printer/sheet settings. Close restores the underlying detail screen. Edit Label explicitly opens that saved design with the same product context.
 
 The shared browser print workflow prepares a server-authorized snapshot and renders label-only output in an isolated same-origin iframe. It waits for the document, required fonts, image decoding and layout, then calls browser printing without opening another tab or window. A required asset that fails or times out blocks printing. Use **Cancel preparation** before the browser takes over; the design stays intact. Preview zoom does not affect physical dimensions. Opening or closing the native dialog never confirms physical printing or deducts stock.

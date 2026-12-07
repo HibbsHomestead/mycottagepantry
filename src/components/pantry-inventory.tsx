@@ -1,8 +1,17 @@
 import { SummaryCards } from './summary-cards'
-import { ItemRecordActions } from './item-record-actions'
+import { useLabelPrintingAllowed } from '@/lib/label-print-access'
+import { ItemDeleteButton } from './item-deletion'
+import {
+  InventoryCategory,
+  InventoryQuickAction,
+  InventoryQuickActions,
+  InventoryRecordCard,
+  InventoryRecordName,
+  openInventoryRecord,
+} from './inventory-record-card'
 import { CatalogSearch, CatalogViewToggle } from './catalog-controls'
 import { WorkspaceTabs } from './workspace-tabs'
-import { inventoryQuantity } from '@/lib/inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity'
 import { SectionCategoryTools } from './section-categories'
 import { assignedCategoryId } from '@/lib/section-categories'
 import type { CategoryScope } from '@/lib/category-details'
@@ -20,8 +29,11 @@ import {
   Package,
   TriangleAlert,
   Clock3,
-  MoreHorizontal,
-  Plus,
+  PackagePlus,
+  ClipboardPenLine,
+  Printer,
+  Scissors,
+  ArrowRightLeft,
   SlidersHorizontal,
   ArrowRight,
 } from 'lucide-react'
@@ -33,6 +45,7 @@ import {
 import { InventoryReviewBadges } from './inventory-review'
 import { isFabric, supportsExpiry } from '@/lib/fabric'
 import { stockPrepUnavailable } from '@/lib/stock-prep'
+import { productionDeficits } from '@/lib/production-shortages'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -40,7 +53,7 @@ import {
   DropdownMenuItem,
 } from './ui/dropdown-menu'
 const stockTone = (status: string) =>
-  ['Expired', 'Out of stock'].includes(status)
+  ['Expired', 'Out of stock', 'Negative stock'].includes(status)
     ? 'pink'
     : ['Low stock', 'Expiring soon'].includes(status)
       ? 'amber'
@@ -76,10 +89,12 @@ export function PantryInventory({
   onCategorySettings,
   canManageCategories = false,
   canPrepStock = false,
+  canReconcile = false,
 }: {
   onCategorySettings?: (patch: Partial<Item>) => void
   canManageCategories?: boolean
   canPrepStock?: boolean
+  canReconcile?: boolean
   workspace?: Workspace
   actions?: ReactNode
   labelSelection?: InventoryLabelSelection
@@ -96,13 +111,24 @@ export function PantryInventory({
   setSearch: (search: string) => void
   open: (kind: string, item?: Item) => void
 }) {
-  function prepAction(item: Item) {
-    if (!canPrepStock) return null
-    const reason = stockPrepUnavailable(item, workspace?.lots)
+  const labelPrinting = useLabelPrintingAllowed()
+  function quickActions(item: Item) {
     return (
-      <DropdownMenuItem disabled={Boolean(reason)} onSelect={() => open('stock-prep', item)}>
-        <span>Prep / portion stock{reason && <small className="block">{reason}</small>}</span>
-      </DropdownMenuItem>
+      <InventoryQuickActions>
+        <InventoryQuickAction icon={PackagePlus} label="Receive stock" onClick={() => open('receive', {
+          ...item,
+          quantity: item.purchaseQuantity || 1,
+          unit: item.purchaseUnit || item.unit,
+          price: item.packagePrice || 0,
+        })} />
+        <InventoryQuickAction icon={ClipboardPenLine} label="Adjust / record waste" onClick={() => open('adjust', { ...item, quantity: -1 })} />
+        {labelPrinting && <InventoryQuickAction icon={Printer} label="Print shelf/bin label" onClick={() => open('shelf-label', item)} />}
+        {canPrepStock && <InventoryQuickAction icon={Scissors} label="Prep / portion stock" unavailable={stockPrepUnavailable(item, workspace?.lots)} onClick={() => open('stock-prep', item)} />}
+        {isFabric(item) && item.fabricTracking === 'length' && (
+          <InventoryQuickAction icon={ArrowRightLeft} label="Transfer usable remnant" onClick={() => open('fabric-remnant', item)} />
+        )}
+        <ItemDeleteButton table="ingredients" item={item} />
+      </InventoryQuickActions>
     )
   }
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -237,8 +263,17 @@ export function PantryInventory({
       </label>
     )
   }
+  const deficits = workspace ? productionDeficits(workspace) : []
   return (
     <div className="pantry-v2">
+      {!!deficits.length && <details className="calculation-box">
+        <summary>Negative stock to reconcile · {deficits.length}</summary>
+        <p>Review these balances and record actual receipts or verified inventory corrections.</p>
+        <ul>{deficits.map(({ item, run, date }) => <li key={item.id}>
+          <p><strong>{item.name}</strong>: {inventoryQuantity(item.quantity)} {item.unit}{run ? ` · ${run.name}` : ''}{date ? ` · ${date}` : ''}</p>
+          {canReconcile && <div className="production-shortage-actions"><button type="button" className="btn production-resolve-button" onClick={() => open('receive', { ...item, quantity: -item.quantity, price: '', reason: run ? `Added for run ${run.name}` : 'Reconcile negative stock' })}>Add receipt</button><button type="button" className="btn secondary production-resolve-button" onClick={() => open('adjust', item)}>Adjust stock</button></div>}
+        </li>)}</ul>
+      </details>}
       <WorkspaceTabs label="Pantry views"
         value={filter === typeFilter ? 'All items' : filter}
         onChange={(value) => setFilter(value === 'All items' && typeFilter ? typeFilter : value)}
@@ -365,84 +400,30 @@ export function PantryInventory({
           {rows.map((i) => {
             const { unit, warning } = pantryDisplayUnit(i)
             const converted = (n: number) =>
-              inventoryQuantity(convert(n, i.unit, unit, i.conversions))
+              inventoryQuantity(convertStockBalance(n, i.unit, unit, i.conversions))
             const cost =
               convert(1, unit, i.unit, i.conversions) *
               (i.currentCost ?? i.cost)
             const status = stockStatus(i)
             return (
-              <article
-                className="panel pantry-card"
-                key={i.id}
-                aria-label={i.name}
-              >
+              <InventoryRecordCard key={i.id} name={i.name} onOpen={() => open('ingredient-detail', i)}>
                 <div className="pantry-card-top">
                   {selectionCheckbox(i)}
                   <span className={`status ${stockTone(status)}`}>
                     {status}
                   </span>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        className="icon-button"
-                        aria-label={`Actions for ${i.name}`}
-                      >
-                        <MoreHorizontal size={20} />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {prepAction(i)}
-                      <DropdownMenuItem onSelect={() => open('shelf-label', i)}>
-                        Print shelf/bin label
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          open('receive', {
-                            ...i,
-                            quantity: i.purchaseQuantity || 1,
-                            unit: i.purchaseUnit || i.unit,
-                            price: i.packagePrice || 0,
-                          })
-                        }
-                      >
-                        Receive stock
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => open('adjust', { ...i, quantity: -1 })}
-                      >
-                        Adjust / record waste
-                      </DropdownMenuItem>
-                      {isFabric(i) && i.fabricTracking === 'length' && (
-                        <DropdownMenuItem
-                          onSelect={() => open('fabric-remnant', i)}
-                        >
-                          Transfer usable remnant
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <InventoryCategory category={i.category} />
                 </div>
-                <button
-                  className="pantry-card-photo-button"
-                  aria-label={`View photo and details for ${i.name}`}
-                  onClick={() => open('ingredient-detail', i)}
-                >
+                <div className="pantry-card-photo-button">
                   <PantryPhoto
                     item={i}
                     assets={assets}
                     presentation="ingredient-card"
                   />
-                </button>
+                </div>
                 <div className="pantry-card-main">
-                  <button
-                    className="pantry-card-title"
-                    onClick={() => open('ingredient-detail', i)}
-                  >
-                    {i.name}
-                  </button>
-                  <p className="muted">
-                    {[i.brand, i.category].filter(Boolean).join(' · ')}
-                  </p>
+                  <InventoryRecordName card name={i.name} onOpen={() => open('ingredient-detail', i)} />
+                  {(i.brand || i.vendor) && <p className="muted inventory-record-source" title={i.brand || i.vendor}>{i.brand || i.vendor}</p>}
                   <InventoryReviewBadges
                     reasons={reviewReasons.get(i.id)!}
                     onSetup={(reason) => openReview(i, reason)}
@@ -451,7 +432,7 @@ export function PantryInventory({
                   <dl>
                     <dt>On hand</dt>
                     <dd>
-                      {converted(i.quantity)} {unit}
+                      {converted(i.quantity)} {unit}{Number(i.quantity) < 0 && <strong className="warning-text"> · Negative stock</strong>}
                     </dd>
                     <dt>Cost per {unit}</dt>
                     <dd>
@@ -490,19 +471,12 @@ export function PantryInventory({
                       )}
                     </div>
                   )}
-                  {i.vendor && (
+                  {i.brand && i.vendor && (
                     <p className="muted">Preferred vendor: {i.vendor}</p>
                   )}
                 </div>
-                <footer>
-                  <ItemRecordActions
-                    table="ingredients"
-                    item={i}
-                    view={() => open('ingredient-detail', i)}
-                    edit={() => open('ingredient-edit', i)}
-                  />
-                </footer>
-              </article>
+                <footer>{quickActions(i)}</footer>
+              </InventoryRecordCard>
             )
           })}
           {!rows.length && (
@@ -583,7 +557,7 @@ export function PantryInventory({
               <tbody>
                 {rows.map((i) => {
                   const { unit, warning } = pantryDisplayUnit(i)
-                  const quantity = convert(
+                  const quantity = convertStockBalance(
                       i.quantity,
                       i.unit,
                       unit,
@@ -599,22 +573,14 @@ export function PantryInventory({
                   const status = stockStatus(i),
                     tone = stockTone(status)
                   return (
-                    <tr key={i.id}>
+                    <tr className="inventory-record-row" key={i.id} onClick={(event) => openInventoryRecord(event, () => open('ingredient-detail', i))}>
                       <td>
                         <PantryPhoto item={i} assets={assets} className="table-thumbnail" />
                       </td>
                       <td data-label="Item">
                         <div className="inventory-item-heading">
                           {selectionCheckbox(i)}
-                          <button
-                            className="item-name"
-                            title={i.name}
-                            onClick={() => open('ingredient-detail', i)}
-                          >
-                            <span>
-                              <strong>{i.name}</strong>
-                            </span>
-                          </button>
+                          <InventoryRecordName name={i.name} onOpen={() => open('ingredient-detail', i)} />
                         </div>
                         {warning && <p className="warning-text">{warning}</p>}
                         <InventoryReviewBadges
@@ -622,7 +588,7 @@ export function PantryInventory({
                           onSetup={(reason) => openReview(i, reason)}
                         />
                       </td>
-                      <td data-label="Category">{i.category || '—'}</td>
+                      <td data-label="Category"><InventoryCategory category={i.category} />{!i.category && '—'}</td>
                       <td data-label="On hand">
                         <strong>{inventoryQuantity(quantity)}</strong>{' '}
                         <span className="muted">{unit}</span>
@@ -650,63 +616,7 @@ export function PantryInventory({
                           : `${inventoryQuantity(threshold)} ${unit}`}
                       </td>
                       <td data-label="Preferred vendor">{i.vendor || '—'}</td>
-                      <td data-label="Actions">
-                        <ItemRecordActions
-                          table="ingredients"
-                          item={i}
-                          view={() => open('ingredient-detail', i)}
-                          edit={() => open('ingredient-edit', i)}
-                        />
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <button
-                              className="icon-button"
-                              aria-label={`Actions for ${i.name}`}
-                            >
-                              <MoreHorizontal size={21} />
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="workspace-menu"
-                          >
-                            {prepAction(i)}
-                            <DropdownMenuItem
-                              onSelect={() => open('shelf-label', i)}
-                            >
-                              Print shelf/bin label
-                            </DropdownMenuItem>
-
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                open('receive', {
-                                  ...i,
-                                  quantity: i.purchaseQuantity || 1,
-                                  unit: i.purchaseUnit || i.unit,
-                                  price: i.packagePrice || 0,
-                                })
-                              }
-                            >
-                              <Plus size={16} />
-                              Receive stock
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                open('adjust', { ...i, quantity: -1 })
-                              }
-                            >
-                              Adjust / record waste
-                            </DropdownMenuItem>
-                            {isFabric(i) && i.fabricTracking === 'length' && (
-                              <DropdownMenuItem
-                                onSelect={() => open('fabric-remnant', i)}
-                              >
-                                Transfer usable remnant
-                              </DropdownMenuItem>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </td>
+                      <td data-label="Actions">{quickActions(i)}</td>
                     </tr>
                   )
                 })}

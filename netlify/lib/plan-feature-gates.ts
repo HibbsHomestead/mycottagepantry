@@ -130,6 +130,8 @@ export function requestFeatures({
     case 'productionSave':
     case 'productionComplete':
     case 'productionRecordActuals':
+    case 'productionBasketPreview':
+    case 'productionBasketClose':
     case 'productionChecklist':
     case 'productionCancel':
     case 'productionReverse':

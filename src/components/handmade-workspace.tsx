@@ -1,4 +1,5 @@
 import { ProductPriceTaxField } from './business-price-tax'
+import { useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { SubmissionForm } from './submission-form'
 import { FormErrorNotice } from './form-error-notice'
 import { ProductDescriptionField } from './product-description-field'
@@ -1195,6 +1196,7 @@ function HandmadeProductDetail({
   open: Props['open']
   edit: (tab: string) => void
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const [tab, setTab] = useState('Overview')
   let cost: ReturnType<typeof handmadeEstimate> | undefined,
     reason = ''
@@ -1297,9 +1299,9 @@ function HandmadeProductDetail({
                   <DropdownMenuItem onSelect={() => open('label-preview', p)}>
                     Preview label
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => open('label-print', p)}>
+                  {labelPrinting && <DropdownMenuItem onSelect={() => open('label-print', p)}>
                     Print label
-                  </DropdownMenuItem>
+                  </DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

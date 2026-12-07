@@ -1,4 +1,4 @@
-import { inventoryQuantity } from '@/lib/inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity'
 import { convert, parseQuantity, type Item, type Workspace } from './domain'
 import { fabricReceipt, isFabric } from './fabric'
 import { stockStatus } from './ingredients'
@@ -54,7 +54,7 @@ export function onHandText(i: Item) {
     unit = i.workflow === 'resale' ? 'each' : i.storageUnit || i.unit
   if (!unit) return 'Stock unit not recorded'
   try {
-    const q = convert(Number(i.quantity), base, unit, i.conversions)
+    const q = convertStockBalance(Number(i.quantity), base, unit, i.conversions)
     return `${display(q)} ${unit}${unit === 'each' ? '' : ' remaining'}`
   } catch {
     return `${display(Number(i.quantity))} ${base} · display conversion unavailable`
@@ -115,7 +115,7 @@ export function stockReceiptPreview(
         target,
       )
     else added = convert(amount, unit, target, item.conversions)
-    const current = convert(
+    const current = convertStockBalance(
       Number(item.quantity),
       base,
       target,

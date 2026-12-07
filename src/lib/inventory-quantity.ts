@@ -1,3 +1,16 @@
+import { convert } from './domain'
+
+export function convertStockBalance(
+  quantity: number,
+  from: string,
+  to: string,
+  conversions?: Parameters<typeof convert>[3],
+) {
+  return quantity < 0
+    ? -convert(-quantity, from, to, conversions)
+    : convert(quantity, from, to, conversions)
+}
+
 /** Display only: never use formatted quantities as calculation or form values. */
 export function inventoryQuantity(
   value: unknown,

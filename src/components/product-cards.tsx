@@ -1,4 +1,5 @@
 import { resaleCostBasis } from '@/lib/resale-cost'
+import { useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { ActionTip } from './action-tip'
 import { workflowOf } from '@/lib/product-workflows'
 import { inventoryQuantity } from '@/lib/inventory-quantity'
@@ -253,6 +254,7 @@ function ProductRecordActions({
   product: Item
   open: (kind: string, product: Item) => void
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   if (product.workflow === 'kit') return null
   return (
     <DropdownMenu>
@@ -272,7 +274,7 @@ function ProductRecordActions({
             Preview Label
           </DropdownMenuItem>
         )}
-        {product.workflow !== 'kit' && (
+        {labelPrinting && (
           <DropdownMenuItem onSelect={() => open('label-print', product)}>
             Print Label
           </DropdownMenuItem>

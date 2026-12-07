@@ -533,6 +533,7 @@ export function RecipeImport({
                   <label className="field">
                     <span>Recipe text</span>
                     <textarea
+                      className="recipe-import-paste"
                       rows={12}
                       maxLength={60000}
                       value={text}
@@ -581,7 +582,7 @@ export function RecipeImport({
                   are never requested.
                 </p>
                 <button
-                  className="btn"
+                  className="btn recipe-import-review-inline"
                   disabled={busy || !canEdit}
                   onClick={() => void send('create')}
                 >
@@ -665,6 +666,21 @@ export function RecipeImport({
                   </div>
                 ) : (
                   <>
+                    <section className="recipe-import-review-intro">
+                      <h3>Review and save</h3>
+                      <p className="muted">
+                        Check the parsed ingredients and steps before creating
+                        the recipe. Save a draft to finish reviewing later.
+                      </p>
+                      <div className="button-row">
+                        <button className="btn secondary" type="button" onClick={() => document.getElementById('import-ingredients')?.focus()}>
+                          Ingredients
+                        </button>
+                        <button className="btn secondary" type="button" onClick={() => document.getElementById('import-content')?.focus()}>
+                          Method steps
+                        </button>
+                      </div>
+                    </section>
                     <div className="button-row">
                       <button
                         className="btn secondary"
@@ -1126,9 +1142,20 @@ export function RecipeImport({
               </button>
             </>
           ) : (
-            <button className="btn secondary" onClick={requestClose}>
-              Close
-            </button>
+            <>
+              {!active && (
+                <button
+                  className="btn recipe-import-review-footer"
+                  disabled={busy || !canEdit}
+                  onClick={() => void send('create')}
+                >
+                  {busy ? 'Extracting import draft…' : 'Review recipe'}
+                </button>
+              )}
+              <button className="btn secondary" onClick={requestClose}>
+                Close
+              </button>
+            </>
           )}
         </footer>
       </DialogContent>

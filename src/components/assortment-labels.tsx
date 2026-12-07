@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import {
   assortmentJobCurrent,
   assortmentLabel,
@@ -69,6 +70,7 @@ export function AssortmentLabels({
   save: (data: Record<string, unknown>) => Promise<unknown>
   onReviewAllergens?: ReviewMutation
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const [spec, setSpec] = useState(() => initialSpec(workspace, context))
   const [initialPreview, setPreview] = useState<ReturnType<typeof assortmentLabel>>()
   const [previewVersion, setPreviewVersion] = useState(0)
@@ -143,6 +145,7 @@ export function AssortmentLabels({
     }
   }
   async function print(job: Item, copies: number, approval?: Record<string, unknown>) {
+    if (!labelPrintingAllowed()) return
     const popup = window.open('', '_blank')
     if (!popup) {
       setNotice('Allow the print window to open, then try again.')
@@ -597,7 +600,7 @@ export function AssortmentLabels({
             <LabelSourceAllergenReview key={id} workspace={workspace} source={{ kind: 'product', id }} mutate={canManage ? onReviewAllergens : undefined} showHint={false} />
           ))}
           {!spec.componentId && <p><strong>Combined allergens</strong> — {preview.snapshot.combinedContains || 'None declared'}</p>}
-          {canManage && (
+          {labelPrinting && canManage && (
             <div className="button-row">
               <button
                 type="button"
@@ -677,7 +680,7 @@ export function AssortmentLabels({
               >
                 Review as new job
               </button>
-              {canManage && (
+              {labelPrinting && canManage && (
                 <>
                   <label className="field">
                     Copies to print or confirm

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PantryInventory } from './pantry-inventory'
 const ingredients = [
@@ -218,19 +218,14 @@ it('defaults to photo-first cards and preserves filtering and normalized sorting
   expect(container.querySelectorAll('.pantry-card')[0]).toHaveAccessibleName(
     'Small bag',
   )
-  await user.click(
-    screen.getAllByRole('button', { name: 'Edit Ingredient' })[0],
-  )
+  await user.click(screen.getByRole('button', { name: 'View details for Small bag' }))
   expect(open).toHaveBeenLastCalledWith(
-    'ingredient-edit',
+    'ingredient-detail',
     expect.objectContaining({ id: 'a' }),
   )
   open.mockClear()
-  await user.click(
-    screen.getByRole('button', { name: 'Actions for Small bag' }),
-  )
-  expect(open).not.toHaveBeenCalled()
-  await user.keyboard('{Escape}')
+  fireEvent.click(within(screen.getByRole('article', { name: 'Small bag' })).getByRole('button', { name: 'Receive stock' }))
+  expect(open).toHaveBeenCalledExactlyOnceWith('receive', expect.objectContaining({ id: 'a' }))
   await user.click(screen.getByRole('button', { name: 'Table' }))
   expect(onView).toHaveBeenLastCalledWith('table')
   expect(screen.getByRole('textbox', { name: 'Search pantry' })).toHaveValue(

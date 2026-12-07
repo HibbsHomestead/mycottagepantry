@@ -49,6 +49,15 @@ it('sets six each as the total while a quantity change adds six each', () => {
   ).toMatchObject({ change: 6, resultingQuantity: 8 })
   expect(counted).toEqual(before)
 })
+it('reconciles a signed basket deficit against a verified physical count', () => {
+  const item = { ...weighted, quantity: -200 }
+  expect(inventoryAdjustmentPlan(item, { adjustmentMode: 'total', quantity: 1, unit: 'each' })).toMatchObject({
+    change: 300,
+    previousInventoryQuantity: -2,
+    resultingInventoryQuantity: 1,
+  })
+  expect(() => inventoryAdjustmentPlan(item, { type: 'waste', quantity: -1, unit: 'each' })).toThrow('Insufficient stock')
+})
 it('uses only a saved weight relationship for both number and unit, never the recipe unit', () => {
   const plan = inventoryAdjustmentPlan(weighted, {
     quantity: 6,

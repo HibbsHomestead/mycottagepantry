@@ -1,5 +1,6 @@
 import { FormErrorNotice } from './form-error-notice'
 import { ovenToday } from '../lib/oven-dates'
+import { convertStockBalance } from '../lib/inventory-quantity'
 import './production-run.css'
 import { useRef, useState } from 'react'
 import { type Item, type Workspace, convert, money, units } from '../lib/domain'
@@ -91,7 +92,7 @@ export function LegacyProductionRun({
     try {
       return line.kind === 'product'
         ? Number(item.quantity || 0)
-        : convert(
+        : convertStockBalance(
             Number(item.quantity || 0),
             item.unit,
             line.unit,

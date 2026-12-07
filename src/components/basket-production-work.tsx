@@ -1,5 +1,5 @@
 import type { Item, Workspace } from '../lib/domain'
-import { basketProduction } from '../lib/basket-production'
+import { basketProduction, inRunBasket } from '../lib/basket-production'
 import {
   combinedProductionRequirements,
   productionRunLines,
@@ -48,6 +48,7 @@ export function BasketProductionWork({
   open,
   change,
   disabled,
+  resolveShortages,
 }: {
   line: Item
   state: Workspace
@@ -55,15 +56,19 @@ export function BasketProductionWork({
   open?: (run: Item) => void
   change?: (plan: Item) => void
   disabled?: boolean
+  resolveShortages?: () => void
 }) {
   const rows = basketProduction(line, state, parentId)
+  const managed = inRunBasket(line)
   if (!rows.length) return null
-  const completed = state.batches.some(
-    (run) => run.id === parentId && run.status === 'completed',
-  )
+  const run = state.batches.find((entry) => entry.id === parentId)
+  const completed = run?.status === 'completed'
+  const closedWithoutPosting = run?.basketOverride?.posted === false
   return (
     <section className="basket-work" aria-label="Basket component production">
-      {change && (
+      {change && managed && <p>Split each line between finished stock, output made here, and a linked run. Linked output must post before packing.</p>}
+      {resolveShortages && rows.some((row) => row.ready < row.packingRequired || row.shortages.length) && <button type="button" className="btn secondary production-resolve-button" onClick={resolveShortages}>Resolve component shortages</button>}
+      {change && !managed && (
         <p>
           Choose finished stock to use, or leave it at zero to make fresh. Stock
           is unreserved and rechecked before posting. Saving adds only uncovered
@@ -81,8 +86,10 @@ export function BasketProductionWork({
               : [],
         }))
         const status = completed
-          ? 'Recorded'
-          : row.ready >= row.packingRequired
+          ? closedWithoutPosting ? 'Closed without stock posting' : 'Recorded'
+          : managed && row.pending ? 'Waiting for linked output'
+          : managed && row.inRun && row.candidate && row.ready >= row.packingRequired ? 'Produce in this run'
+          : row.physicalReady >= row.packingRequired
             ? 'Ready to pack'
             : row.resale
               ? 'Use stock / obtain stock'
@@ -93,7 +100,7 @@ export function BasketProductionWork({
                   ? 'Missing ingredients/materials'
                   : 'Needs production'
         return (
-          <details key={row.component.productId}>
+          <details key={row.component.productId} data-coverage-item={row.component.productId}>
             <summary>
               {row.name} · {row.required} {units} · {status}
             </summary>
@@ -115,17 +122,25 @@ export function BasketProductionWork({
               </p>
             )}
             <p>
-              {row.allocated} allocated from finished stock · {row.pending}{' '}
+              {managed && `${row.inRun} to produce in this run · `}{row.allocated} allocated from finished stock · {row.pending}{' '}
               linked to open runs · {row.posted} posted by linked runs
-              {!completed && ` · ${row.unplanned} not yet planned or covered`}.
+              {!completed && (!managed || row.unplanned > 0) && ` · ${row.unplanned} not yet planned or covered`}.
             </p>
             {!completed && (
               <p>
-                {row.ready} of {row.packingRequired} {units} ready for the
-                current packing count.
+                {managed && row.ready >= row.packingRequired && row.physicalReady < row.packingRequired
+                  ? `${row.ready} of ${row.packingRequired} ${units} covered for posting; ${row.physicalReady} already in finished stock.`
+                  : `${row.physicalReady} of ${row.packingRequired} ${units} ready for the current packing count.`}
               </p>
             )}
-            {change && !completed && (
+            {change && !completed && managed && <div className="form-grid">
+              {([['inRun', 'Produce in this run'], ['stock', 'Allocate from finished stock'], ['linked', 'Link to open run']] as const).map(([field, label]) => <label key={field}>
+                {label}
+                <input type="number" data-coverage-choice={field} min="0" max={row.required} step="1" value={row.choice[field] ?? 0} disabled={disabled || (field === 'inRun' && row.resale)} onChange={(event) => change({ ...line.basketPlan, [row.component.productId]: { ...row.choice, [field]: event.target.value } } as Item)} />
+              </label>)}
+              {row.inRun + row.allocated + row.linked !== row.required && <p className="warning-text">Coverage must total {row.required} {units}.</p>}
+            </div>}
+            {change && !completed && !managed && (
               <div className="form-grid">
                 <label>
                   {loose ? 'Unpackaged units to use from stock' : 'Packages to use from stock'}
@@ -196,7 +211,7 @@ export function BasketProductionWork({
                 ))}
               </ul>
             )}
-            {!completed && row.candidate && !row.choice.useExistingRun && (
+            {!completed && row.candidate && !managed && !row.choice.useExistingRun && (
               <p>
                 {change ? 'New run preview' : 'Unplanned production'}:{' '}
                 {row.candidate.quantity} {units} · {row.unplanned} for this plan
@@ -205,10 +220,10 @@ export function BasketProductionWork({
                 .
               </p>
             )}
-            {!completed && row.choice.useExistingRun && row.unplanned > 0 && (
+            {!completed && (managed ? row.linked > row.pending + row.posted : row.choice.useExistingRun && row.unplanned > 0) && (
               <div>
                 <p>
-                  {row.unplanned} packages still to assign. Open an existing
+                  {managed ? row.linked - row.pending - row.posted : row.unplanned} packages still to assign. Open an existing
                   batch and use “Assign output to basket runs.”
                 </p>
                 {open &&

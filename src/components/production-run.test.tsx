@@ -44,7 +44,7 @@ it('changing a saved line confirms lost actuals and recalculates from the new BO
     name: 'Saved run',
     productionVersion: 2,
     revision: 1,
-    status: 'draft',
+    status: 'scheduled',
     date: '2026-11-16',
     lines: [
       {
@@ -73,7 +73,7 @@ it('changing a saved line confirms lost actuals and recalculates from the new BO
     />,
   )
   fireEvent.change(
-    screen.getByRole('combobox', { name: 'Product' }),
+    screen.getByLabelText('Product', { selector: 'select' }),
     { target: { value: craft.id } },
   )
   expect(confirm).toHaveBeenCalledOnce()
@@ -85,7 +85,7 @@ it('changing a saved line confirms lost actuals and recalculates from the new BO
   expect(
     (
       screen.getByLabelText(
-        'Actual good output (selling packages / finished units)',
+        'Actual good output (finished units)',
       ) as HTMLInputElement
     ).value,
   ).toBe('')

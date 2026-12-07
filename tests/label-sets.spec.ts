@@ -194,6 +194,10 @@ for (const width of [1440, 390])
       path: `docs/previews/paired-product-preview-${width}.png`,
       animations: 'disabled',
     })
+    if (width <= 1024) {
+      await expect(preview.getByRole('button', { name: 'Print Label', exact: true })).toHaveCount(0)
+      return
+    }
     const review = preview.getByRole('checkbox', { name: /I reviewed/ })
     if (await review.count()) await review.check()
     let n = 0

@@ -1,7 +1,7 @@
 import { FormErrorNotice } from './form-error-notice'
-import { inventoryQuantity } from '@/lib/inventory-quantity'
+import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity'
 import { Package } from 'lucide-react'
-import { convert, type Item } from '@/lib/domain'
+import type { Item } from '@/lib/domain'
 import { precise } from '@/lib/ingredients'
 import {
   inventoryAdjustmentPlan,
@@ -52,7 +52,7 @@ export function IngredientStockAdjustment({
       throw new Error(
         'The current stock balance is unavailable. Refresh before adjusting.',
       )
-    current = `${inventoryQuantity(convert(item.quantity, item.unit, unit, item.conversions))} ${unit} on hand`
+    current = `${inventoryQuantity(convertStockBalance(item.quantity, item.unit, unit, item.conversions))} ${unit} on hand`
     if (draft.quantity !== '' && draft.quantity != null) {
       const plan = inventoryAdjustmentPlan(item, { ...draft, unit })
       preview = `Resulting balance: ${precise(plan.resultingInventoryQuantity)} ${unit} (${precise(plan.inventoryQuantity)} ${unit} change).${plan.change < 0 ? ` This will reduce stock from ${precise(plan.previousInventoryQuantity)} to ${precise(plan.resultingInventoryQuantity)} ${unit}.` : ''}`

@@ -1,4 +1,5 @@
 import { checkLabelSet, labelOutputIssues, printWarning } from '@/lib/label-check'
+import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { FormErrorNotice } from './form-error-notice'
 import { SectionNavigation } from './section-navigation'
 import {
@@ -225,6 +226,7 @@ export function LabelStudio({
   onReviewAllergens?: ReviewMutation
   onDirtyChange?: (dirty: boolean) => void
 }) {
+  const labelPrinting = useLabelPrintingAllowed()
   const backgroundPress = useRef<{
     x: number
     y: number
@@ -1325,7 +1327,7 @@ export function LabelStudio({
       panel.scrollIntoView?.({ block: 'start', behavior: 'instant' })
   }, [section, doc?.id])
   async function output(type: LabelOutputType) {
-    if (!doc || !source.id || outputBusy.current || colorEditing) return
+    if (!labelPrintingAllowed() || !doc || !source.id || outputBusy.current || colorEditing) return
     setPdfFontCheck(undefined)
     const isPdfOutput = type === 'pdf' || (type === 'print' && selectedPrinter?.method === 'qz')
     if (isPdfOutput && (doc.renderVersion === 2 || doc.format === 'front-back')) {
@@ -1395,6 +1397,7 @@ export function LabelStudio({
     }
   }
   async function testPrinter(profile: PrinterProfile) {
+    if (!labelPrintingAllowed()) return
     if (outputBusy.current)
       throw new Error('Wait for the current print action to finish.')
     outputBusy.current = true
@@ -1916,7 +1919,7 @@ export function LabelStudio({
         </div>
       )}
       <div className="section-workspace">
-        {!editing && <SectionNavigation name="Labels" active={section}>
+        {!editing && <SectionNavigation name="Labels" active={section === 'Print & Export' && !labelPrinting ? 'Preview' : section}>
           {sections.map((s) => (
             <button
               key={s}
@@ -1924,7 +1927,7 @@ export function LabelStudio({
               aria-current={section === s ? 'page' : undefined}
               onClick={() => navigateStudio(s)}
             >
-              {s}
+              {s === 'Print & Export' && !labelPrinting ? 'Preview' : s}
             </button>
           ))}
           {doc && (
@@ -2157,12 +2160,12 @@ export function LabelStudio({
                       <div className="studio-library-actions">
                         <button
                           className="text-button"
-                          aria-label={'Preview/Print ' + t.name}
+                          aria-label={`${labelPrinting ? 'Preview/Print' : 'View label'} ${t.name}`}
                           onClick={() => {
                             if (choose(t, true)) setSection('Print & Export')
                           }}
                         >
-                          Preview/Print
+                          {labelPrinting ? 'Preview/Print' : 'View label'}
                         </button>
                         <button
                           className="text-button"
@@ -2341,11 +2344,11 @@ export function LabelStudio({
                 <button
                   type="button"
                   className="btn secondary studio-preview-trigger"
-                  aria-label="Preview/Print"
-                  title="Preview/Print"
+                  aria-label={labelPrinting ? 'Preview/Print' : 'Preview label'}
+                  title={labelPrinting ? 'Preview/Print' : 'Preview label'}
                   onClick={() => setSection('Print & Export')}
                 >
-                  <Printer size={17} /> <span>Preview/Print</span>
+                  {labelPrinting && <Printer size={17} />} <span>{labelPrinting ? 'Preview/Print' : 'Preview label'}</span>
                 </button>
               </div>
               <div className="studio-editor-notices">
@@ -4493,7 +4496,16 @@ export function LabelStudio({
             </div>
           )}
           {section === 'Print & Export' &&
-            (doc ? (
+            (doc && !labelPrinting ? (
+              <section className="panel studio-print-preview" aria-label="Label preview">
+                <h2>{doc.name}</h2>
+                {doc.format === 'front-back' ? (
+                  <PairedLabelPreview document={doc} data={data} assets={assets} maxHeight={76} />
+                ) : (
+                  <LabelCanvas document={doc} data={data} assets={assets} />
+                )}
+              </section>
+            ) : doc ? (
               <div ref={printPanel} className="studio-print-layout" aria-label="Print & Export">
                 <section className="panel studio-print-controls" aria-label="Print setup">
                   <h2>Preview and print</h2>
@@ -4666,7 +4678,7 @@ export function LabelStudio({
               </div>
             ) : (
               <div className="calm-empty">
-                <Printer size={35} />
+                {labelPrinting && <Printer size={35} />}
                 <h2>Choose a label first.</h2>
                 <button
                   className="btn"
@@ -4689,7 +4701,7 @@ export function LabelStudio({
           )}
           {section === 'Label Settings' && (
             <>
-              <LabelPrinterSettings
+              {labelPrinting && <LabelPrinterSettings
                 profiles={printerProfiles}
                 canEdit={canEdit}
                 width={editorDoc?.width}
@@ -4699,7 +4711,7 @@ export function LabelStudio({
                 }}
                 onTest={testPrinter}
                 onConnection={setConnected}
-              />
+              />}
               <section className="panel studio-label-settings">
                 <h2>Thoughtful defaults for real print jobs.</h2>
                 <p>

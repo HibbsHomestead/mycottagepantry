@@ -287,6 +287,10 @@ for (const width of [1440, 390]) {
     await preview
       .locator('article')
       .screenshot({ path: testInfo.outputPath('studio-rotated-preview.png') })
+    if (width <= 1024) {
+      await expect(printLabels).toHaveCount(0)
+      return
+    }
     const popupPromise = page.waitForEvent('popup')
     await printLabels.click()
     const popup = await popupPromise

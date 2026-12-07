@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { handleProduction } from '../netlify/lib/production-handler'
 import type { Item } from '../src/lib/domain'
+import { productionDefinition } from '../src/lib/production'
 import { breadBaseFixture } from '../src/test/fixtures/bread-base'
 import {
   installWorkspaceFixture,
@@ -16,11 +17,12 @@ for (const phone of [false, true]) {
       viewport: { width: phone ? 390 : 1440, height: 1000 },
       hasTouch: phone,
     })
-    test('plans, makes, packs and posts a linked market basket', async ({
+    test('preserves the linked-run workflow for an existing legacy basket plan', async ({
       page,
     }) => {
       page.setDefaultTimeout(12_000)
       await installWorkspaceFixture(page)
+      await page.route('**/api/demo?session=1', (route) => route.fulfill({ json: { active: false } }))
       const today = '2026-11-24'
       let workspace = breadBaseFixture()
       const loaf = Object.assign(workspace.products[0], { quantity: 0 })
@@ -63,6 +65,11 @@ for (const phone of [false, true]) {
           status: 'Scheduled',
         },
       ]
+      const legacyId = 'fixture-legacy-basket'
+      workspace.batches.push({
+        id: legacyId, name: basket.name, date: today, eventId: 'fixture-market', productId: basket.id, status: 'draft', productionVersion: 2, revision: 1,
+        lines: [{ id: 'fixture-legacy-basket-line', name: basket.name, productId: basket.id, quantity: 2, definition: productionDefinition(basket, workspace, {}), basketPlan: {}, basketParentId: legacyId }],
+      })
       let failed = false
       await page.route('**/api/workspace*', async (route) => {
         if (route.request().method() === 'POST') {
@@ -118,14 +125,9 @@ for (const phone of [false, true]) {
       await board
         .getByLabel('Market, event, or order')
         .selectOption('event:fixture-market')
-      await board.getByRole('button', { name: 'Plan production' }).click()
+      await board.getByLabel(`Run details: ${basket.name}`).click()
+      await board.getByRole('button', { name: 'Review & start basket' }).click()
       const dialog = page.getByRole('dialog')
-      await dialog
-        .getByRole('combobox', { name: 'Product', exact: true })
-        .selectOption(basket.id)
-      await dialog
-        .getByRole('spinbutton', { name: 'Planned baskets' })
-        .fill('2')
       const contents = dialog.getByRole('region', {
         name: 'Basket component production',
       })
@@ -145,7 +147,7 @@ for (const phone of [false, true]) {
       ).toBeVisible()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       const details = board.getByLabel('Run details: Orchard Breakfast Basket')
-      await details.click()
+      if (!(await board.getByRole('button', { name: 'Review & start basket' }).isVisible())) await details.click()
       await expect(
         board.getByRole('button', { name: 'Review & start basket' }),
       ).toBeVisible()

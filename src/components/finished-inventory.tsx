@@ -15,6 +15,17 @@ import {
 import { money, type Workspace, type Item } from '@/lib/domain'
 import { tracksFinishedStock } from '@/lib/product-workflows'
 import { PantryPhoto } from './pantry-photo'
+import { ClipboardPenLine, PackagePlus, Wrench } from 'lucide-react'
+import { CatalogViewToggle } from './catalog-controls'
+import { ItemDeleteButton } from './item-deletion'
+import {
+  InventoryCategory,
+  InventoryQuickAction,
+  InventoryQuickActions,
+  InventoryRecordCard,
+  InventoryRecordName,
+  openInventoryRecord,
+} from './inventory-record-card'
 import {
   stockEntrySummary,
   stockUnitLabel,
@@ -31,6 +42,7 @@ export function FinishedInventory({
   role: string
   search: string
 }) {
+  const [view, setView] = useState<'cards' | 'table'>('cards')
   const items = workspace.products.filter(
     (p) =>
       tracksFinishedStock(p) &&
@@ -38,6 +50,26 @@ export function FinishedInventory({
   )
   const canMove = ['Owner', 'Manager', 'Production Staff'].includes(role)
   const suspicious = suspiciousResaleCounts(workspace)
+  function stockActions(product: Item) {
+    return (
+      <InventoryQuickActions>
+        {canMove && (product.workflow === 'resale' ? (
+          <InventoryQuickAction icon={PackagePlus} label="Receive stock" onClick={() => open('trade-receive', product)} />
+        ) : (
+          <InventoryQuickAction icon={Wrench} label={product.workflow === 'kit' ? 'Assemble' : 'Produce'} onClick={() => open('batch', product)} />
+        ))}
+        {canMove && product.workflow !== 'kit' && (
+          <InventoryQuickAction icon={ClipboardPenLine} label="Adjust stock" onClick={() => open('trade-adjust', product)} />
+        )}
+        <ItemDeleteButton table="products" item={product} />
+      </InventoryQuickActions>
+    )
+  }
+  const reorder = (product: Item) => Number(product.quantity || 0) <= Number(product.threshold || 0)
+  const status = (product: Item) => <span className={`status ${reorder(product) ? 'amber' : 'green'}`}>{reorder(product) ? 'Reorder' : 'In stock'}</span>
+  const onHand = (product: Item) => `${inventoryQuantity(product.quantity)} ${product.workflow === 'resale' ? stockUnitLabel(product, Number(product.quantity || 0)) : 'each'}`
+  const unitCost = (product: Item) => product.stockCostKnown ? money(product.cost) : 'Awaiting receipt / production'
+  const source = (product: Item) => workspace.vendors.find((vendor) => vendor.id === product.supplierId)?.name
   return (
     <>
       <p className="form-hint">
@@ -88,17 +120,13 @@ export function FinishedInventory({
           </ul>
         </details>
       )}
-      <div className="pantry-card-grid">
+      <CatalogViewToggle view={view} onView={setView} label="Finished goods view" />
+      {view === 'cards' ? <div className="pantry-card-grid">
         {items.map((p) => (
-          <article className="panel pantry-card" key={p.id}>
+          <InventoryRecordCard name={p.name} key={p.id} onOpen={() => open('product-detail', p)}>
             <div className="pantry-card-top">
-              <span
-                className={`status ${Number(p.quantity || 0) <= Number(p.threshold || 0) ? 'amber' : 'green'}`}
-              >
-                {Number(p.quantity || 0) <= Number(p.threshold || 0)
-                  ? 'Reorder'
-                  : 'In stock'}
-              </span>
+              {status(p)}
+              <InventoryCategory category={p.category || p.workflow} />
             </div>
             <div className="pantry-card-photo-button">
               <PantryPhoto
@@ -108,25 +136,15 @@ export function FinishedInventory({
               />
             </div>
             <div className="pantry-card-main">
-              <h2>{p.name}</h2>
-              <p>
-                {p.workflow} {p.variant && `· ${p.variant}`}{' '}
-                {p.sku && `· ${p.sku}`}
-              </p>
+              <InventoryRecordName card name={p.name} onOpen={() => open('product-detail', p)} />
+              {(p.brand || source(p)) && <p className="muted inventory-record-source" title={p.brand || source(p)}>{p.brand || source(p)}</p>}
               <dl>
                 <dt>On hand</dt>
-                <dd>
-                  {inventoryQuantity(p.quantity)}{' '}
-                  {p.workflow === 'resale'
-                    ? stockUnitLabel(p, Number(p.quantity || 0))
-                    : 'each'}
-                </dd>
+                <dd>{onHand(p)}</dd>
                 <dt>Average unit cost</dt>
-                <dd>
-                  {p.stockCostKnown
-                    ? money(p.cost)
-                    : 'Awaiting receipt / production'}
-                </dd>
+                <dd>{unitCost(p)}</dd>
+                {p.variant && <><dt>Variant</dt><dd>{p.variant}</dd></>}
+                {p.sku && <><dt>SKU</dt><dd>{p.sku}</dd></>}
                 {p.stockEntry?.quantity > 0 && (
                   <>
                     <dt>
@@ -149,42 +167,35 @@ export function FinishedInventory({
                     </dd>
                     <dt>Supplier</dt>
                     <dd>
-                      {workspace.vendors.find((v) => v.id === p.supplierId)
-                        ?.name || 'Not assigned'}
+                      {source(p) || 'Not assigned'}
                     </dd>
                   </>
                 )}
               </dl>
             </div>
-            <footer>
-              {canMove && (
-                <>
-                  {p.workflow !== 'resale' && (
-                    <button className="btn" onClick={() => open('batch', p)}>
-                      {p.workflow === 'kit' ? 'Assemble' : 'Produce'}
-                    </button>
-                  )}
-                  {p.workflow === 'resale' && (
-                    <button
-                      className="btn"
-                      onClick={() => open('trade-receive', p)}
-                    >
-                      Receive stock
-                    </button>
-                  )}
-                  <button
-                    className="btn secondary"
-                    hidden={p.workflow === 'kit'}
-                    onClick={() => open('trade-adjust', p)}
-                  >
-                    Adjust stock
-                  </button>
-                </>
-              )}
-            </footer>
-          </article>
+            <footer>{stockActions(p)}</footer>
+          </InventoryRecordCard>
         ))}
-      </div>
+      </div> : items.length > 0 && (
+        <div className="finished-inventory-table table-wrap">
+          <table aria-label="Finished goods">
+            <thead><tr>{['Item', 'Category', 'On hand', 'Average unit cost', 'Status', 'Actions'].map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+            <tbody>
+              {items.map((product) => {
+                const openDetails = () => open('product-detail', product)
+                return <tr className="inventory-record-row" key={product.id} onClick={(event) => openInventoryRecord(event, openDetails)}>
+                  <td><InventoryRecordName name={product.name} onOpen={openDetails} /></td>
+                  <td><InventoryCategory category={product.category || product.workflow} /></td>
+                  <td>{onHand(product)}</td>
+                  <td>{unitCost(product)}</td>
+                  <td>{status(product)}</td>
+                  <td>{stockActions(product)}</td>
+                </tr>
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       {!items.length && (
         <div className="calm-empty">
           <h3>No tracked finished goods yet</h3>

@@ -158,19 +158,18 @@ for (const [name, engine] of Object.entries({ chromium, firefox })) {
         await expect(
           inventory.getByRole('textbox', { name: 'Search pantry' }),
         ).toHaveValue('Large eggs')
-        await inventory
-          .getByRole('button', { name: 'Actions for Large eggs' })
-          .click()
         for (const action of [
           'Receive stock',
           'Adjust / record waste',
-          'Print shelf/bin label',
+          ...(width > 1024 ? ['Print shelf/bin label'] : []),
         ]) {
           await expect(
-            page.getByRole('menuitem', { name: action, exact: true }),
+            inventory.getByRole('button', { name: action, exact: true }),
           ).toBeVisible()
         }
-        await page.keyboard.press('Escape')
+        if (width <= 1024) {
+          await expect(inventory.getByRole('button', { name: 'Print shelf/bin label', exact: true })).toHaveCount(0)
+        }
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= window.innerWidth + 1,
