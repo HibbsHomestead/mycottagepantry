@@ -937,6 +937,8 @@ export async function handleProduction(
         basketAssignments: validateBasketAssignments({ ...input, basketAssignments: input.basketAssignments ?? prior?.basketAssignments }, quantity, data.id, ctx.state),
         ...actual,
         note: String(input.note || '').slice(0, 2000),
+        // Production board column; display only, no stock effect.
+        ...(['planned', 'ingredients', 'made'].includes(input.boardStage) ? { boardStage: input.boardStage } : {}),
         ...(workflowOf(product) === 'kit' && (prior?.basketPlan || data.planContents === true) ? {
           basketParentId: data.id,
           basketMode: !isMixedPack(product) && (prior?.basketMode === 'in-run' || (data.planContents === true && input.basketMode === 'in-run')) ? 'in-run' : undefined,

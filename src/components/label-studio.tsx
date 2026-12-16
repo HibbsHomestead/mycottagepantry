@@ -1,4 +1,7 @@
 import { checkLabelSet, labelOutputIssues, printWarning } from '@/lib/label-check'
+import { labelStillMissing } from '@/lib/label-still-missing'
+import { applyPrintValues, labelDateFormats, printDateBindings, type LabelDateFormat } from '@/lib/label-print-values'
+import { LabelPrintTimeFields, blankPrintTime, printTimeError, printTimeJobs, type PrintTimeState } from './label-print-time-fields'
 import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { FormErrorNotice } from './form-error-notice'
 import { SectionNavigation } from './section-navigation'
@@ -234,6 +237,7 @@ export function LabelStudio({
   } | null>(null)
   const [aspectLocks, setAspectLocks] = useState<Record<string, boolean>>({})
   const [editorSide, setEditorSide] = useState<LabelSide>('front')
+  const [printTime, setPrintTime] = useState<PrintTimeState>(blankPrintTime)
   const [expanded, setExpanded] = useState(true)
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [dismissedRecovery, dismissRecovery] = useState('')
@@ -411,12 +415,19 @@ export function LabelStudio({
   const availableFonts = [...fontCatalog, ...customFonts]
   const assets = withLibraryArtwork(w.graphic_assets),
     brand = (w.brand_kits || []).find((b) => b.id === brandId),
-    data = resolveLabelData(w, source, brand, doc?.ingredientMerge, undefined, doc?.id),
+    data = applyPrintValues(resolveLabelData(w, source, brand, doc?.ingredientMerge, undefined, doc?.id), printTimeJobs(doc, printTime, 1)[0].printValues),
     defaultBusinessLogo = businessLogoAsset(w),
     checkItems = doc ? checkLabelSet(doc, data, assets, customFonts) : [],
     issues = checkItems.map((i) => i.message),
     element = editorDoc?.elements.find((e) => e.id === selected),
-    canEdit = ready && ['Owner', 'Manager'].includes(role)
+    canEdit = ready && ['Owner', 'Manager'].includes(role),
+    sourceProduct = w.products.find((p) => p.id === (source.kind === 'product' ? source.id : source.productId)),
+    stillMissing = doc ? labelStillMissing(doc, data, sourceProduct) : []
+  const printTimeIssue = printTimeError(doc, printTime)
+  // The responsibility confirmation applies to one label and source; it starts unchecked.
+  const [reviewedFor, setReviewedFor] = useState('')
+  const reviewKey = `${doc?.id || ''}:${source.kind}:${source.id}`,
+    labelReviewed = reviewedFor === reviewKey
   const [additionalText, setAdditionalText] = useState<string[]>([])
   function setSelected(id: string) {
     setTextSelection([0, 0])
@@ -1327,7 +1338,7 @@ export function LabelStudio({
       panel.scrollIntoView?.({ block: 'start', behavior: 'instant' })
   }, [section, doc?.id])
   async function output(type: LabelOutputType) {
-    if (!labelPrintingAllowed() || !doc || !source.id || outputBusy.current || colorEditing) return
+    if (!labelPrintingAllowed() || !doc || !source.id || outputBusy.current || colorEditing || !labelReviewed) return
     setPdfFontCheck(undefined)
     const isPdfOutput = type === 'pdf' || (type === 'print' && selectedPrinter?.method === 'qz')
     if (isPdfOutput && (doc.renderVersion === 2 || doc.format === 'front-back')) {
@@ -1349,12 +1360,16 @@ export function LabelStudio({
     setBusy(true)
     setError('')
     try {
+      const jobs = type === 'png' ? printTimeJobs(doc, printTime, 1).slice(0, 1) : printTimeJobs(doc, printTime, copies)
+      for (const [index, job] of jobs.entries()) {
+      if (jobs.length > 1) setStatus(`Label group ${index + 1} of ${jobs.length}`)
       await runLabelOutput({
         type,
         doc,
         source,
         brandId,
-        copies,
+        copies: job.copies,
+        printValues: job.printValues,
         layout,
         selectedPrinter,
         printingMethod,
@@ -1384,6 +1399,7 @@ export function LabelStudio({
         order,
         runIndex,
       })
+      }
     } catch (e) {
       if (controller?.signal.aborted) setStatus('Print preparation canceled. Your label is unchanged.')
       else {
@@ -1676,8 +1692,74 @@ export function LabelStudio({
   const printWarnings = outputIssues.filter(printWarning)
   if (doc?.workflowVersion === 1 && manualLabelFields(doc).length && doc.manualTextReviewedFor !== sourceKey(source))
     printWarnings.push('Manually entered text stays unchanged when you select a different product.')
+  const openSourceRecord = (id: string) => {
+    if (!onOpenSource) return
+    if (sourceProduct) return onOpenSource('product-detail', sourceProduct)
+    const ingredient = source.kind === 'ingredient' && w.ingredients.find((i) => i.id === source.id)
+    if (ingredient && id === 'netWeight') onOpenSource('ingredient-detail', ingredient)
+  }
+  const canOpenSource = !!onOpenSource && (!!sourceProduct || source.kind === 'ingredient')
   const labelCheck = (
     <div className="studio-check">
+      <section className="studio-still-missing" aria-label="Still missing">
+        <h3>Still missing</h3>
+        {!stillMissing.length ? (
+          <p>Net weight, business name and address, cottage-food disclaimer, ingredients and allergens are all in place.</p>
+        ) : (
+          <ul>
+            {stillMissing.map((item) => (
+              <li key={item.id}>
+                <span>
+                  <strong>{item.label}</strong>
+                  {item.id === 'allergens'
+                    ? ' — not confirmed for this product yet'
+                    : item.missing === 'label'
+                      ? ' — not on this label'
+                      : ' — no saved information'}
+                </span>
+                {item.missing === 'label' && item.binding && canEdit && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      add({ ...newElement('text', '', item.binding), condition: 'nonempty' })
+                      setSection('Editor')
+                    }}
+                  >
+                    Add to label
+                  </button>
+                )}
+                {item.missing === 'source' && (item.id === 'business' || item.id === 'disclaimer') && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => window.open('/oven#Settings/Business%20Profile', '_blank', 'noopener,noreferrer')}
+                  >
+                    Open Business Profile
+                  </button>
+                )}
+                {item.missing === 'source' && (item.id === 'netWeight' || item.id === 'ingredients') && canOpenSource && (
+                  <button type="button" className="text-button" onClick={() => openSourceRecord(item.id)}>
+                    {sourceProduct ? 'Open product' : 'Open item'}
+                  </button>
+                )}
+                {item.id === 'allergens' && (
+                  <Dialog>
+                    <DialogTrigger asChild>
+                      <button type="button" className="text-button">Review allergens</button>
+                    </DialogTrigger>
+                    <DialogContent className="app-dialog studio-print-dialog">
+                      <DialogTitle>Label allergens</DialogTitle>
+                      <DialogDescription>Check every allergen this product contains, then save. Only checked allergens appear in the Contains statement.</DialogDescription>
+                      <LabelSourceAllergenReview workspace={w} source={source} data={data} mutate={canEdit ? onReviewAllergens : undefined} showHint={false} />
+                    </DialogContent>
+                  </Dialog>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <details>
         <summary>Label warnings ({issues.length})</summary>
         <h3>Label Check</h3>
@@ -3707,6 +3789,19 @@ export function LabelStudio({
                                 ))}
                             </select>
                           </Control>
+                          {element.binding && (printDateBindings as readonly string[]).includes(element.binding) && (
+                            <Control label="Date format">
+                              <select
+                                value={element.dateFormat || 'short'}
+                                disabled={element.locked}
+                                onChange={(e) => patchElement({ dateFormat: e.target.value as LabelDateFormat })}
+                              >
+                                {Object.entries(labelDateFormats).map(([key, example]) => (
+                                  <option key={key} value={key}>{example}</option>
+                                ))}
+                              </select>
+                            </Control>
+                          )}
                           {!element.binding && (
                             <Control label="Text">
                               <textarea
@@ -4519,6 +4614,7 @@ export function LabelStudio({
                       }} />
                     </Control>
                     <PrintProfileField profiles={printerProfiles} profile={selectedPrinter} method={printingMethod} onChange={selectPrintingMethod} />
+                    <LabelPrintTimeFields doc={doc} value={printTime} onChange={setPrintTime} defaultWeight={data.values['product.netQuantity'] || ''} today={data.values['print.today'] || ''} />
                   </fieldset>
                   <div className="studio-print-tools">
                     <Dialog>
@@ -4573,7 +4669,7 @@ export function LabelStudio({
                             setStatus(profile.method === 'qz' ? 'One test label submitted.' : 'Test print dialog opened.')
                           }}
                         />
-                        <button className="btn secondary" type="button" disabled={busy || saveBusy || !canEdit || !source.id || !!sourcePrintBlock} onClick={() => void output('png')}>
+                        <button className="btn secondary" type="button" disabled={busy || saveBusy || !canEdit || !source.id || !!sourcePrintBlock || !labelReviewed || !!printTimeIssue} onClick={() => void output('png')}>
                           <Download size={16} /> Download PNG
                         </button>
                       </DialogContent>
@@ -4664,11 +4760,15 @@ export function LabelStudio({
                     pages
                   </p>
                 </div>
+                <label className="studio-print-reviewed">
+                  <input type="checkbox" checked={labelReviewed} onChange={(event) => setReviewedFor(event.target.checked ? reviewKey : '')} />
+                  I reviewed this label and I'm responsible for its accuracy
+                </label>
                 <div className="studio-print-actions" aria-label="Label output actions">
-                  <button className="btn" type="button" disabled={busy || saveBusy || !canEdit || colorEditing || !source.id || !!sourcePrintBlock} onClick={() => void output('print')}>
+                  <button className="btn" type="button" disabled={busy || saveBusy || !canEdit || colorEditing || !source.id || !!sourcePrintBlock || !labelReviewed || !!printTimeIssue} onClick={() => void output('print')}>
                     <Printer size={16} /> Print
                   </button>
-                  <button className="btn secondary" type="button" disabled={busy || saveBusy || !canEdit || !source.id || !!sourcePrintBlock} onClick={() => void output('pdf')}>
+                  <button className="btn secondary" type="button" disabled={busy || saveBusy || !canEdit || !source.id || !!sourcePrintBlock || !labelReviewed || !!printTimeIssue} onClick={() => void output('pdf')}>
                     <Download size={16} /> Download PDF
                   </button>
                   {doc.workflowVersion === 1 && <button className="btn secondary" type="button" disabled={saveBusy || busy || !canEdit || !source.id} onClick={() => void saveDocument()}>Save label</button>}

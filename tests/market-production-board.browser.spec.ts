@@ -161,6 +161,7 @@ for (const width of [1440, 390]) {
         })
       })
       await page.goto(workspaceFixtureUrl('Production/Production Runs'))
+      await page.getByText('All runs (classic board)').click()
       const board = page.getByLabel('Production board', { exact: true })
       await board.getByText('Additional filters and layout').click()
       await board

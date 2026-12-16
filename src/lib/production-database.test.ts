@@ -2088,3 +2088,26 @@ it('saves, allocates, produces, and sells a fixed mixed six-pack without duplica
   expect(find(workspace.products, pack.id).quantity).toBe(9)
   expect(find(workspace.sales, 'mixed-sale').costSource).toBe('finished_weighted_average')
 })
+
+it('board flow: card stage persists, Save run starts and finalizes once with made amounts through the ledger', async () => {
+  session.user = 'production-owner-a'
+  await db.query("SELECT set_config('app.business_id',$1,false)", [a])
+  const input = { id: 'board-flour', name: 'Board flour', usedAs: 'material', unit: 'g', quantity: 1000, cost: 0.01 }
+  await db.query('INSERT INTO ingredients(id,business_id,data,quantity,cost) VALUES($1,$2,$3,$4,$5)', [input.id, a, JSON.stringify(input), 1000, 0.01])
+  const recipe = { id: 'board-recipe', name: 'Board recipe', yield: 1, yieldUnit: 'each', lines: [{ ingredientId: input.id, quantity: 100, unit: 'g' }] }
+  await db.query('INSERT INTO recipes(id,business_id,data) VALUES($1,$2,$3)', [recipe.id, a, JSON.stringify(recipe)])
+  const product = { id: 'board-loaf', name: 'Board loaf', workflow: 'food', recipeId: recipe.id, quantity: 0, cost: 0 }
+  await db.query('INSERT INTO products(id,business_id,data,quantity,cost) VALUES($1,$2,$3,0,0)', [product.id, a, JSON.stringify(product)])
+  const line = { id: 'board-line-1', productId: product.id, quantity: 4, output: '', waste: 0, mapping: { quantity: 1, unit: 'each', verified: true }, usage: {}, materialWaste: {}, boardStage: 'ingredients' }
+  const run = { id: 'board-run-0001', name: 'Board loaf', status: 'draft', expectedRevision: 0, lines: [line] }
+  let w = await ok('productionSave', 'batches', run)
+  expect(find(w.batches, run.id).lines[0].boardStage).toBe('ingredients')
+  w = await ok('productionSave', 'batches', { ...run, status: 'scheduled', expectedRevision: 1, lines: [{ ...line, output: 3, boardStage: 'made' }] })
+  w = await ok('productionComplete', 'batches', { id: run.id, expectedRevision: 2, lines: [{ ...line, output: 3 }] })
+  const done = find(w.batches, run.id)
+  expect(done.status).toBe('completed')
+  expect(done.lines[0].actualYield).toBe(3)
+  expect(Number(find(w.products, product.id).quantity)).toBe(3)
+  expect(Number(find(w.ingredients, input.id).quantity)).toBeLessThan(1000)
+  expect((await call('productionSave', 'batches', { ...run, expectedRevision: 3 })).error).toMatch(/read-only/i)
+})

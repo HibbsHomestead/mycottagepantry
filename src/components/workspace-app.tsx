@@ -67,6 +67,7 @@ import {
 import { SupportHelper } from './support-helper'
 import { ProductionRun } from './production-run'
 import { ProductionBoard } from './production-board'
+import { ProductionKanban } from './production-kanban'
 import { GroceryPrepList } from './grocery-prep-list'
 import { InventoryCounts } from './inventory-counts'
 import {
@@ -385,6 +386,7 @@ export function WorkspaceApp() {
     [eventCreateRequest, setEventCreateRequest] = useState(false),
     [assortmentRunId, setAssortmentRunId] = useState(''),
     [previewProduct, setPreviewProduct] = useState<Item | null>(null),
+    [previewQueue, setPreviewQueue] = useState<{ items: { productId: string; quantity: number }[]; index: number } | null>(null),
     [previewLabelId, setPreviewLabelId] = useState(''),
     [financeEntry, setFinanceEntry] = useState(''),
     [receiptRevision, setReceiptRevision] = useState(0),
@@ -2824,6 +2826,33 @@ export function WorkspaceApp() {
                     </>
                   ) : (
                     <>
+                      <ProductionKanban
+                        state={state}
+                        busy={busy}
+                        canPlan={ready && ['Owner', 'Manager'].includes(role)}
+                        canComplete={ready && ['Owner', 'Manager', 'Production Staff'].includes(role)}
+                        mutate={mutate}
+                        openRecord={(kind, item) => open(kind, item, false, false, false, true)}
+                        addToShoppingList={async (runId, items) => {
+                          const response = await fetch('/api/workspace?groceryList=1', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'runShortages', runId, items }) })
+                          const result = await response.json()
+                          if (!response.ok) throw new Error(result.error || 'Could not update the shopping list.')
+                        }}
+                        printLabels={(items) => {
+                          const first = state.products.find((p) => p.id === items[0]?.productId)
+                          if (!first) return
+                          setPreviewLabelId('')
+                          setPreviewQueue({ items, index: 0 })
+                          setPreviewProduct(first)
+                        }}
+                        more={[
+                          { label: 'Plan with the full form', action: () => open('batch') },
+                          { label: 'Plan compound prep', action: () => open('prep-batch') },
+                          { label: 'Grocery & Prep lists', action: () => go('Production', 'Grocery & Prep') },
+                          { label: 'Record waste or adjustment', action: () => open('adjust-picker') },
+                        ]}
+                      />
+                      <details className="production-board-more"><summary>All runs (classic board)</summary>
                       <ProductionBoard state={state} busy={busy}
                         mutate={mutate}
                         reconcile={open}
@@ -2833,6 +2862,7 @@ export function WorkspaceApp() {
                         canStart={ready && ['Owner', 'Manager'].includes(role)}
                         canComplete={ready && ['Owner', 'Manager', 'Production Staff'].includes(role)}
                         open={(run, destination) => open(run.productionVersion || run.status === 'completed' ? 'batch-detail' : ['scheduled', 'planned'].includes(run.status) ? 'production' : 'complete', run, false, false, destination === 'Completed', true)} />
+                      </details>
                       <details className="production-board-more"><summary>Batch history and compound prep</summary><div className="production-layout">
                         <section className="panel">
                           <div className="panel-heading">
@@ -5182,6 +5212,9 @@ export function WorkspaceApp() {
                             {input('labelProductType', 'text', 'Bread')}
                           </Field>
                           <NetWeightField value={draft} onChange={change} />
+                          <Field label="Best by (days after packing)" hint="Fills the label's Best by date at print. Blank leaves it empty.">
+                            {input('bestByDays', 'number', '5')}
+                          </Field>
                         </div>
                         <p className="form-hint">
                           Label Studio can bind these name parts to separate
@@ -5815,6 +5848,17 @@ export function WorkspaceApp() {
                         onChange={(e) => change('disclaimer', e.target.value)}
                       />
                     </Field>
+                    <p className="table-note">
+                      Check your state's cottage food rules for the required
+                      wording.{' '}
+                      <a
+                        href="https://www.usa.gov/state-governments"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Find your state agency
+                      </a>
+                    </p>
                   </details>
                 </div>
               )}
@@ -6575,6 +6619,19 @@ export function WorkspaceApp() {
         <LabelPreviewDialog
           key={`${previewProduct.id}:${previewLabelId}`}
           labelId={previewLabelId || undefined}
+          initialCopies={previewQueue?.items.find((entry) => entry.productId === previewProduct.id)?.quantity}
+          header={previewQueue && previewQueue.items.length > 1 ? (
+            <nav className="label-queue" aria-label="Products from this run">
+              {previewQueue.items.map((entry, index) => {
+                const item = state.products.find((p) => p.id === entry.productId)
+                return item ? (
+                  <button key={entry.productId} type="button" className={index === previewQueue.index ? 'btn' : 'btn secondary'} aria-current={index === previewQueue.index ? 'true' : undefined} onClick={() => { setPreviewQueue({ ...previewQueue, index }); setPreviewProduct(item) }}>
+                    {item.name} × {entry.quantity}
+                  </button>
+                ) : null
+              })}
+            </nav>
+          ) : undefined}
           open
           product={
             state.products.find((p) => p.id === previewProduct.id) ||
@@ -6586,7 +6643,10 @@ export function WorkspaceApp() {
           onWorkspace={setState}
           onReviewAllergens={mutate}
           onOpenChange={(next) => {
-            if (!next) setPreviewProduct(null)
+            if (!next) {
+              setPreviewProduct(null)
+              setPreviewQueue(null)
+            }
           }}
           onEditLabel={(id) => {
             if (modal === 'product-detail') {
