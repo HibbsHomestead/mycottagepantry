@@ -50,6 +50,8 @@ import { labelsForProduct } from '@/lib/saved-labels'
 import { assignedLabel, missingLabelFields } from '@/lib/label-preview'
 import type { Item, Workspace } from '@/lib/domain'
 import './label-preview.css'
+import { applyPrintValues } from '@/lib/label-print-values'
+import { LabelPrintTimeFields, blankPrintTime, printTimeError, printTimeJobs, type PrintTimeState } from './label-print-time-fields'
 
 const inches = (pt: number) => (pt / 72).toFixed(2)
 const millimetres = (pt: number) => Math.round((pt / 72) * 25.4)
@@ -71,7 +73,13 @@ export function LabelPreviewDialog({
   onCreateLabel,
   labelId,
   onReviewAllergens,
+  initialCopies,
+  header,
 }: {
+  /** Prefilled label count, e.g. the quantity made in a production run. */
+  initialCopies?: number
+  /** Extra content above the preview, e.g. a production label queue. */
+  header?: ReactNode
   open: boolean
   onOpenChange: (open: boolean) => void
   product: Item
@@ -95,13 +103,16 @@ export function LabelPreviewDialog({
     initialDocument?.printSettings?.order || 'grouped',
   )
   const [runIndex, setRunIndex] = useState(0)
+  // Unchecked by default; reset whenever a different label is selected.
+  const [reviewedFor, setReviewedFor] = useState('')
   const [backUrl, setBackUrl] = useState('')
   const [selectedId, setSelectedId] = useState(labelId || '')
   const [zoom, setZoom] = useState(1)
   const [fit, setFit] = useState(1)
   const [copies, setCopies] = useState(
-    initialDocument?.printSettings?.copies || 1,
+    initialCopies || initialDocument?.printSettings?.copies || 1,
   )
+  const [printTime, setPrintTime] = useState<PrintTimeState>(blankPrintTime)
   const [layout, setLayout] = useState<SheetLayout>(
     initialDocument?.printSettings?.layout || defaultSheet,
   )
@@ -153,9 +164,15 @@ export function LabelPreviewDialog({
         : { kind: 'product', id: product.id },
     [product.id, doc],
   )
-  const data = useMemo(
+  const baseData = useMemo(
     () => resolveLabelData(w, source, brand, doc?.ingredientMerge, undefined, doc?.id),
     [w, source, brand, doc],
+  )
+  const printJobs = printTimeJobs(doc, printTime, copies)
+  const printTimeIssue = printTimeError(doc, printTime)
+  const data = useMemo(
+    () => applyPrintValues(baseData, printJobs[0].printValues),
+    [baseData, JSON.stringify(printJobs[0].printValues)],
   )
   const assets = useMemo(
     () => withLibraryArtwork(w.graphic_assets),
@@ -408,7 +425,7 @@ export function LabelPreviewDialog({
   }
 
   async function print() {
-    if (!labelPrintingAllowed() || !doc || printBusy.current) return
+    if (!labelPrintingAllowed() || !doc || printBusy.current || reviewedFor !== doc.id) return
     const scope = latest.current.settings[0]?.labelEditorScope
     printBusy.current = true
     const controller = selectedPrinter?.method !== 'qz' ? new AbortController() : undefined
@@ -416,12 +433,16 @@ export function LabelPreviewDialog({
     setBusy(true)
     setError('')
     try {
+      for (const [index, job] of printJobs.entries()) {
+      const jobData = applyPrintValues(baseData, job.printValues)
+      if (printJobs.length > 1) setStatus(`Label group ${index + 1} of ${printJobs.length}`)
       await runLabelOutput({
         type: 'print',
         doc,
         source,
         brandId,
-        copies,
+        copies: job.copies,
+        printValues: job.printValues,
         layout,
         selectedPrinter,
         printingMethod,
@@ -438,7 +459,7 @@ export function LabelPreviewDialog({
                     renderToStaticMarkup(
                       <LabelCanvas
                         document={labelSide(doc, side)}
-                        data={data}
+                        data={jobData}
                         assets={assets}
                       />,
                     ),
@@ -446,7 +467,7 @@ export function LabelPreviewDialog({
                 )
               : undefined,
           markup: renderToStaticMarkup(
-            <LabelCanvas document={doc} data={data} assets={assets} />,
+            <LabelCanvas document={doc} data={jobData} assets={assets} />,
           ),
         },
         request,
@@ -473,6 +494,7 @@ export function LabelPreviewDialog({
           onWorkspace(next)
         },
       })
+      }
     } catch (e) {
       if (controller?.signal.aborted) setStatus('Print preparation canceled. Your label is unchanged.')
       else {
@@ -694,6 +716,7 @@ export function LabelPreviewDialog({
                 runIndex={runIndex}
                 setRunIndex={setRunIndex}
               />
+              <LabelPrintTimeFields doc={doc} value={printTime} onChange={setPrintTime} defaultWeight={baseData.values['product.netQuantity'] || ''} today={baseData.values['print.today'] || ''} />
               {!!outputIssues.filter(printWarning).length && <details><summary>Print warnings</summary><ul>{outputIssues.filter(printWarning).map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul></details>}
               <LabelPrintOptions
                 doc={runDocument || doc}
@@ -737,6 +760,7 @@ export function LabelPreviewDialog({
             printing never change the product or design.
           </DialogDescription>
         </header>
+        {header}
         {designs.length > 1 && (
           <label className="field">
             <span>Linked label</span>
@@ -774,6 +798,12 @@ export function LabelPreviewDialog({
             {error || status}
           </p>
         )}
+        {labelPrinting && assignment.status === 'ok' && doc && (
+          <label className="studio-print-reviewed">
+            <input type="checkbox" checked={reviewedFor === doc.id} onChange={(event) => setReviewedFor(event.target.checked ? doc.id : '')} />
+            I reviewed this label and I'm responsible for its accuracy
+          </label>
+        )}
         <footer className="button-row label-preview-actions">
           {labelPrinting && printCancel && <button type="button" className="btn secondary" onClick={() => printCancel.abort()}>Cancel preparation</button>}
           <button
@@ -801,7 +831,7 @@ export function LabelPreviewDialog({
               </button>
               <button
                 className="btn"
-                disabled={!designReady || busy || !!printBlocked}
+                disabled={!designReady || busy || !!printBlocked || !!printTimeIssue || !doc || reviewedFor !== doc.id}
                 onClick={() => void print()}
               >
                 <Printer size={16} /> {busy ? 'Preparing…' : 'Print Label'}

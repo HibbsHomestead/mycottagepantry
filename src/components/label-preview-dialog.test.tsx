@@ -201,11 +201,15 @@ it('keeps printing disabled until assets are ready', () => {
   expect(p.fetcher).not.toHaveBeenCalled()
 })
 
-it('shows missing values without a print blocker or acknowledgement', async () => {
+it('shows missing values without a warnings blocker; only the unchecked responsibility box gates Print', async () => {
   const p = setup('ok', true)
   await screen.findByAltText(`Populated label for ${p.product.name}`)
   expect(screen.getByText('Missing field values')).toBeInTheDocument()
   expect(screen.getByText('Product label main name')).toBeInTheDocument()
+  const reviewed = screen.getByRole('checkbox', { name: /I reviewed this label and I'm responsible for its accuracy/ })
+  expect(reviewed).not.toBeChecked()
+  expect(screen.getByRole('button', { name: 'Print Label' })).toBeDisabled()
+  await p.user.click(reviewed)
   expect(screen.getByRole('button', { name: 'Print Label' })).toBeEnabled()
   expect(screen.queryByText(/Printing blocked|I reviewed these warnings/i)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Edit Label' })).toBeEnabled()

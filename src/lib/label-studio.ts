@@ -1,3 +1,5 @@
+import { ovenToday } from './oven-dates'
+import { bestByDays, defaultPrintValues, formatLabelDate, labelDateFormats, printBindingNames, printBindings, printDateBindings, type LabelDateFormat } from './label-print-values'
 import { labelFontExtents } from './label-font-extents'
 import type { LabelLayout } from './label-sets'
 import { libraryArtwork, withLibraryArtwork } from './artwork-library'
@@ -82,6 +84,7 @@ export const imageBindings = [
   'business.mark',
 ]
 export const imageBindingNames: Record<string, string> = {
+  ...printBindingNames,
   'business.cottageFoodDisclaimer': 'Business cottage-food disclaimer',
   'product.labelMainName': 'Label main name',
   'product.labelProductType': 'Label product type',
@@ -130,6 +133,7 @@ export const bindings = [
   'business.cottageFoodDisclaimer',
   'business.footer',
   'date',
+  ...printBindings,
 ]
 export type LabelElement = {
   id: string
@@ -159,6 +163,8 @@ export type LabelElement = {
   align: 'left' | 'center' | 'right'
   vertical: 'top' | 'middle' | 'bottom'
   textCase: 'none' | 'upper' | 'lower' | 'title'
+  /** Display format for print-time date fields. */
+  dateFormat?: LabelDateFormat
   color: string
   fill: string
   opacity: number
@@ -514,6 +520,8 @@ export type LabelData = {
   sourceAllergenStatements?: { contains: string[]; advisories: string[] }
   sourceRecords?: Record<string, { kind: 'ingredient' | 'recipe'; id: string }>
   values: Record<string, string>
+  /** Product best-by days, used when a packed date is entered at print time. */
+  bestByDays?: number
   warnings: string[]
   allergens: string[]
   weightsVerified: boolean
@@ -659,6 +667,7 @@ export function resolveLabelData(
   values['batch.bestBy'] = batch?.bestBy || ''
   values['batch.quantity'] = String(batch?.actualYield ?? batch?.yield ?? '')
   values.date = new Date().toISOString().slice(0, 10)
+  Object.assign(values, defaultPrintValues(ovenToday(w.settings[0]), product, values['product.netQuantity']))
   if (batch?.netQuantity) values['product.netQuantity'] = batch.netQuantity
   const sourceRecords: NonNullable<LabelData['sourceRecords']> = {}
   function ingredientWarning(i: Item, message: string) {
@@ -962,6 +971,7 @@ export function resolveLabelData(
   values['recipe.allergenAdvisory'] = allergenSelection?.advisory || ''
   return {
     values,
+    ...(bestByDays(product?.bestByDays) !== undefined ? { bestByDays: bestByDays(product?.bestByDays) } : {}),
     nonFood,
     ...(ingredientMerge ? { ingredientMerge } : {}),
     ...(allergenReview ? { allergenReview } : {}),
@@ -991,6 +1001,8 @@ export function resolveRecipeAllergens(workspace: Workspace, recipe: Item) {
 }
 export function elementText(e: LabelElement, data: LabelData) {
   let t = e.binding ? data.values[e.binding] || '' : e.text
+  if (e.binding && (printDateBindings as readonly string[]).includes(e.binding))
+    t = formatLabelDate(t, e.dateFormat)
   if (e.textCase === 'upper') t = t.toUpperCase()
   if (e.textCase === 'lower') t = t.toLowerCase()
   if (e.textCase === 'title') t = t.replace(/\b\w/g, (c) => c.toUpperCase())
@@ -1565,6 +1577,8 @@ export function validateLabelDocument(
       throw new Error(
         'Set the minimum text size at or below the selected font size.',
       )
+    if (e.dateFormat !== undefined && !Object.hasOwn(labelDateFormats, e.dateFormat))
+      throw new Error('Choose a supported date format.')
     if (e.binding === 'product.icon') e.binding = 'product.graphic'
     if (typeof e.id !== 'string' || ids.has(e.id))
       throw new Error('Label elements need unique IDs.')

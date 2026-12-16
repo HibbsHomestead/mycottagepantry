@@ -218,6 +218,7 @@ import {
   labelArtworkAssignment,
   type LabelDocument,
 } from '../../src/lib/label-studio'
+import { applyPrintValues, bestByDays, validatePrintValues } from '../../src/lib/label-print-values'
 import { validateAppearance } from '../../src/lib/appearance'
 import { getDatabase } from '@netlify/database'
 import type { Context } from '@netlify/functions'
@@ -2619,14 +2620,14 @@ export default async (req: Request, context: Context) => {
         throw new Error('Product is unavailable.')
       assertSavedLabelOutput(masterDocument, source, data.brandId)
       const sourceStart = performance.now()
-      const snapshot = resolveLabelData(
+      const snapshot = applyPrintValues(resolveLabelData(
           state,
           source,
           state.brand_kits.find((b) => b.id === data.brandId),
           masterDocument.ingredientMerge,
           validateStandardIngredientOutput(data.standardIngredientOutput),
           masterDocument.id,
-        ),
+        ), validatePrintValues(data.printValues)),
         copies = number(data.copies, 'Label copies', 1),
         layout = { ...(data.layout || defaultSheet) }
       const geometryStart = performance.now()
@@ -4538,7 +4539,7 @@ export default async (req: Request, context: Context) => {
         )
         const sourceStarted = performance.now()
         const brand = state.brand_kits.find((b) => b.id === data.brandId),
-          snapshot = resolveLabelData(state, source, brand, document.ingredientMerge, validateStandardIngredientOutput(data.standardIngredientOutput), document.id)
+          snapshot = applyPrintValues(resolveLabelData(state, source, brand, document.ingredientMerge, validateStandardIngredientOutput(data.standardIngredientOutput), document.id), validatePrintValues(data.printValues))
         const fitStarted = performance.now()
         const sides = selectedRun?.sequence || ['front'] as const
         validateLabelRunContent(document, snapshot, [...sides])
@@ -4613,6 +4614,8 @@ export default async (req: Request, context: Context) => {
           }
         }
         if (table === 'products') {
+          if (item.bestByDays !== undefined && item.bestByDays !== '' && bestByDays(item.bestByDays) === undefined)
+            throw new Error('Enter best-by days as a whole number from 0 to 3650, or leave it blank.')
           for (const key of ['labelMainName', 'labelProductType'])
             if (
               item[key] !== undefined &&

@@ -121,6 +121,7 @@ for (const phone of [false, true]) {
           style: '[data-sonner-toaster] { visibility: hidden }',
         })
       await page.goto(workspaceFixtureUrl('Production/Production Runs'))
+      await page.getByText('All runs (classic board)').click()
       const board = page.getByRole('region', { name: 'Production board' })
       await board
         .getByLabel('Market, event, or order')

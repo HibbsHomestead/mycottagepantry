@@ -18,6 +18,7 @@ import type {
 import type { LabelFont } from '@/lib/label-font-catalog'
 import type { Item, Workspace } from '@/lib/domain'
 import { LabelPrintMedia } from './label-print-media'
+import type { PrintValues } from '@/lib/label-print-values'
 
 /**
  * Shared label output workflow used by Label Studio's Print & Export section
@@ -39,6 +40,8 @@ export type LabelOutputRequest = {
   selectedPrinter?: PrinterProfile
   printingMethod?: string
   customFonts: LabelFont[]
+  /** Print-time packed date and weight for live label fields. */
+  printValues?: PrintValues
   /** Posts a workspace action and returns the updated workspace. */
   request: (
     action: string,
@@ -130,6 +133,7 @@ export async function runLabelOutput(o: LabelOutputRequest) {
         source: o.source,
         brandId: o.brandId,
         copies: type === 'png' ? 1 : copies,
+        printValues: o.printValues,
         outputType: type === 'png' ? 'png' : 'print',
         layout,
         compact: type === 'print',
@@ -194,6 +198,7 @@ export async function runLabelOutput(o: LabelOutputRequest) {
         brandId: o.brandId,
         copies,
         layout,
+        printValues: o.printValues,
         printerProfileId: direct ? selectedPrinter!.id : undefined,
         mediaProfileId:
           !direct && layout.mode !== 'sheet'
@@ -289,6 +294,7 @@ async function runLabelSetOutput(o: LabelOutputRequest) {
     order: o.order || 'grouped',
     runIndex: index,
     layout: o.layout,
+    printValues: o.printValues,
   }
   o.setStatus(`Preparing ${run.name} · ${run.sequence.length} labels`)
   if (o.type === 'pdf' || direct) {

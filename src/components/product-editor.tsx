@@ -435,6 +435,9 @@ export function ProductEditor({
               {input('labelProductType')}
             </Field>
             <NetWeightField value={draft} onChange={change} />
+            <Field label="Best by (days after packing)">
+              {input('bestByDays', 'number')}
+            </Field>
           </div>
           <p className="form-hint">
             Label Studio can place these parts separately. The product name

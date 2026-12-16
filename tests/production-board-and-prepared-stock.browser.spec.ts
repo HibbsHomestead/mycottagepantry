@@ -175,6 +175,7 @@ for (const width of [1440, 390]) {
       return route.fulfill({ json: { workspace, role: 'Owner', demo: false } })
     })
     await page.goto(workspaceFixtureUrl('Production/Batch runs'))
+    await page.getByText('All runs (classic board)').click()
     await page.getByRole('button', { name: 'Board', exact: true }).click()
     const board = page.getByRole('region', { name: 'Production board' })
     const lane = (stage: string) =>

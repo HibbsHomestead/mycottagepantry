@@ -1,0 +1,42 @@
+.label-print-time {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--color-border, #ddd6c4);
+  border-radius: 10px;
+  padding: 10px 12px 12px;
+  margin: 8px 0 0;
+  min-width: 0;
+}
+.label-print-time legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.label-print-time > label,
+.label-print-time > div > label {
+  display: grid;
+  gap: 4px;
+}
+.label-print-time small {
+  color: var(--muted, #6b6a5e);
+}
+.label-print-time-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.label-print-time-mode label {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+}
+.label-print-time input:not([type='radio']),
+.label-print-time textarea {
+  width: 100%;
+  min-height: 40px;
+}
+.label-queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+}
