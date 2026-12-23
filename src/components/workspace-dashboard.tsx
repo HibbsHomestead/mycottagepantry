@@ -6,15 +6,11 @@ import {
   CookingPot,
   Boxes,
   Plus,
-  Receipt,
-  StickyNote,
   ArrowDownLeft,
-  Tag,
-  BookOpen,
   CalendarDays,
   ChartNoAxesCombined,
-  Settings,
-  ShoppingCart,
+  CircleCheck,
+  ShieldAlert,
 } from 'lucide-react'
 import { convert, money, unitLabel, type Workspace, type Item } from '@/lib/domain'
 import { dashboardData, knownNumber } from '@/lib/dashboard'
@@ -34,29 +30,31 @@ type Props = {
   open: (kind: string, item?: Item) => void
 }
 const quantity = (value: number) => inventoryQuantity(value, new Intl.NumberFormat().resolvedOptions().locale)
-const shortcuts = [
-  ['Inventory', 'Inventory', Package],
-  ['Recipes', 'Recipes', BookOpen],
-  ['Products', 'Products', Tag],
-  ['Production', 'Production', CookingPot],
-  ['Sales', 'Sales', ChartNoAxesCombined],
-  ['Events', 'Events', CalendarDays],
-  ['Purchasing', 'Purchasing', ShoppingCart],
-  ['Labels', 'Labels', StickyNote],
-  ['Finance', 'Finance', Receipt],
-  ['Settings', 'Settings', Settings],
-] as const
-
 export function dashboardSetupIssues(workspace: Workspace) {
   return [
-    ...workspace.ingredients.filter((item) => !item.archived && item.needsCostSetup).map((item) => ({ key: `cost:${item.id}`, item, kind: 'ingredient-detail', name: item.name, detail: 'Inventory cost needs setup' })),
+    ...workspace.ingredients.filter((item) => !item.archived && item.needsCostSetup).map((item) => ({ key: `cost:${item.id}`, type: 'cost' as const, item, kind: 'ingredient-detail', name: item.name, detail: 'Inventory cost needs setup' })),
     ...workspace.recipes.filter((recipe) => !recipe.archived && (recipe.lines || []).some((line: Item) => {
       const item = workspace.ingredients.find((ingredient) => ingredient.id === line.ingredientId)
       if (!item || !line.unit || !item.unit || !knownNumber(Number(line.quantity)) || line.unit === item.unit) return false
       try { convert(Number(line.quantity), line.unit, item.unit, item.conversions); return false } catch { return true }
-    })).map((item) => ({ key: `conversion:${item.id}`, item, kind: 'recipe-detail', name: item.name, detail: 'Review recipe unit conversions' })),
-    ...workspace.products.filter((item) => !item.archived && ['food', 'kit'].includes(item.workflow) && ['changed', 'unconfirmed'].includes(resolveLabelData(workspace, { kind: 'product', id: item.id }).allergenReview?.status || '')).map((item) => ({ key: `allergen:${item.id}`, item, kind: 'product-detail', name: item.name, detail: 'Allergen review needs confirmation' })),
+    })).map((item) => ({ key: `conversion:${item.id}`, type: 'conversion' as const, item, kind: 'recipe-detail', name: item.name, detail: 'Review recipe unit conversions' })),
+    ...workspace.products.filter((item) => !item.archived && ['food', 'kit'].includes(item.workflow) && ['changed', 'unconfirmed'].includes(resolveLabelData(workspace, { kind: 'product', id: item.id }).allergenReview?.status || '')).map((item) => ({ key: `allergen:${item.id}`, type: 'allergen' as const, item, kind: 'product-detail', name: item.name, detail: 'Allergen review needs confirmation' })),
   ]
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+const attentionGroups = [
+  ['allergen', 'product needs allergen review', 'products need allergen review'],
+  ['cost', 'ingredient needs cost setup', 'ingredients need cost setup'],
+  ['conversion', 'recipe needs unit conversion review', 'recipes need unit conversion review'],
+] as const
+const validDay = (day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
+const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+export function nextPlannedRun(workspace: Workspace, today: string) {
+  return workspace.batches
+    .filter((batch) => activeProduction(batch) && !['completed', 'done'].includes(String(batch.status)) && validDay(batch.date) && batch.date >= today)
+    .sort((first, second) => first.date.localeCompare(second.date))[0]
 }
 
 function DashboardQueue({ title, range, rows, empty, action, onAction, emptyAction }: {
@@ -107,18 +105,69 @@ export function WorkspaceDashboard({
   const production = w.batches.filter((batch) => activeProduction(batch) && batch.status !== 'completed' && inWindow(batch.date)).sort((first, second) => first.date.localeCompare(second.date))
   const recent = financialReady ? w.sales.filter((sale) => sale.date?.startsWith(today.slice(0, 7)) && sale.date <= today).sort((first, second) => second.date.localeCompare(first.date)) : []
   const attention = dashboardSetupIssues(w)
+  const attentionCounts = attentionGroups.map(([type, one, many]) => ({ type, count: attention.filter((issue) => issue.type === type).length, one, many }))
+    .filter((group) => group.count).map((group) => ({ type: group.type, count: group.count, label: plural(group.count, group.one, group.many) }))
+  const allergenCount = attention.filter((issue) => issue.type === 'allergen').length
+  const lowRows = [...d.low, ...d.packagingLow]
+  const nextRun = nextPlannedRun(w, today)
+  const weekOpen = !upcoming.length && !production.length && !recent.length
+  const salesTotal = recent.reduce((sum, sale) => sum + (knownNumber(sale.amount) ? sale.amount : 0), 0)
+  const todayStats = [
+    { label: 'Low stock', value: String(lowRows.length), note: lowRows.length ? 'At or below reorder point' : 'Stock looks OK', tone: lowRows.length ? 'warn' : 'ok', icon: lowRows.length ? TriangleAlert : CircleCheck, run: () => go('Pantry', 'Low stock') },
+    { label: 'Next production run', value: nextRun ? shortDay(nextRun.date) : 'None', note: nextRun ? nextRun.name || 'Production run' : 'Nothing planned yet', tone: nextRun ? 'brand' : 'neutral', icon: CookingPot, run: () => go('Production') },
+    { label: 'Sales this month', value: financialReady ? money(salesTotal) : '—', note: financialReady ? plural(recent.length, 'sale recorded', 'sales recorded') : 'Loading private records…', tone: 'brand', icon: ChartNoAxesCombined, run: () => go('Sales') },
+    { label: 'Allergen review', value: String(allergenCount), note: allergenCount ? (allergenCount === 1 ? 'Product needs review' : 'Products need review') : 'All products confirmed', tone: allergenCount ? 'warn' : 'ok', icon: allergenCount ? ShieldAlert : CircleCheck, run: () => go('Products') },
+  ] as const
   return (
     <div className="dashboard-preview">
-      <nav className="dashboard-tiles" aria-label="Dashboard quick actions">
-        {canWrite && <button type="button" className="btn secondary dashboard-tile dashboard-tile-new" aria-haspopup="dialog" onClick={() => open('quick')}><Plus size={23} aria-hidden="true" /> New</button>}
-        {shortcuts.map(([label, page, Icon]) => <button type="button" key={page} className="btn secondary dashboard-tile" onClick={() => go(page)}><Icon size={22} aria-hidden="true" />{label}</button>)}
-      </nav>
+      {canWrite && <div className="dashboard-quick-add">
+        <button type="button" className="btn secondary dashboard-tile-new" aria-haspopup="dialog" onClick={() => open('quick')}><Plus size={20} aria-hidden="true" /> Quick Add</button>
+      </div>}
+      <section className="dashboard-today" aria-labelledby="dashboard-today-title">
+        <h2 id="dashboard-today-title" className="dashboard-today-title">Today</h2>
+        <div className="dashboard-today-stats">
+          {todayStats.map(({ label, value, note, tone, icon: Icon, run }) => <button type="button" key={label} className={`dashboard-today-stat tone-${tone}`} onClick={run}>
+            <span className="dashboard-today-icon" aria-hidden="true"><Icon size={18} /></span>
+            <span className="dashboard-today-copy"><small>{label}</small><strong>{value}</strong><span>{note}</span></span>
+          </button>)}
+        </div>
+      </section>
       <div className="dashboard-queues">
-        <DashboardQueue title="Upcoming events and orders" range="Next 7 days" rows={upcoming} empty="No events or orders are due in this window." action="View events" onAction={() => go('Events')} emptyAction={canWrite && onNewEvent ? { label: 'Add an event', run: onNewEvent } : undefined} />
-        <DashboardQueue title="Low stock" range="Current stock · saved reorder points" rows={[...d.low, ...d.packagingLow].map((item) => ({ key: item.id, name: item.name, detail: `${quantity(item.quantity)} ${unitLabel(item.unit)} on hand · reorder at ${quantity(item.threshold)}` }))} empty={d.unconfigured || d.packagingUnconfigured ? 'No low stock identified. Some items still need reorder points.' : 'No tracked items are at or below their reorder point.'} action="Review stock" onAction={() => go('Pantry', 'Low stock')} />
-        <DashboardQueue title="Upcoming production" range="Next 7 days" rows={production.map((batch) => ({ key: batch.id, name: batch.name, detail: batch.date }))} empty="No production scheduled in this window." action="Open production" onAction={() => go('Production')} emptyAction={canWrite ? { label: 'Plan a run', run: () => open('batch') } : undefined} />
-        <DashboardQueue title="Recent sales" range="Month to date" rows={recent.map((sale) => ({ key: sale.id, name: sale.name || sale.channel || 'Sale', detail: `${sale.date}${knownNumber(sale.amount) ? ` · ${money(sale.amount)}` : ''}` }))} empty={financialReady ? 'No sales recorded this month.' : 'Recorded sales are not available yet.'} action="View sales" onAction={() => go('Sales')} emptyAction={canWrite && financialReady ? { label: 'Record a sale', run: () => open('sale') } : undefined} />
-        <DashboardQueue title="Needs attention" range="Current setup" rows={attention} empty="No setup issues found in the records checked here." action="Review notifications" onAction={() => open('notifications')} />
+        <section className="panel dashboard-queue dashboard-make-next" aria-labelledby="dashboard-make-next-title">
+          <div className="dashboard-queue-heading"><h2 id="dashboard-make-next-title">Make next</h2><p>Next planned production run</p></div>
+          {nextRun ? <>
+            <div className="dashboard-make-next-run">
+              <span className="dashboard-icon" aria-hidden="true"><CookingPot size={20} /></span>
+              <span><strong>{nextRun.name || 'Production run'}</strong><small>{shortDay(nextRun.date)} · {String(nextRun.status || 'planned').replaceAll('_', ' ')}</small></span>
+            </div>
+            <button type="button" className="text-button dashboard-queue-link" onClick={() => go('Production')}>Open run <ArrowRight size={16} aria-hidden="true" /></button>
+          </> : <div className="dashboard-queue-empty">
+            <p>No upcoming run is planned.</p>
+            {canWrite
+              ? <button type="button" className="btn primary dashboard-plan-run" onClick={() => open('batch')}><Plus size={17} aria-hidden="true" /> Plan a run</button>
+              : <button type="button" className="text-button dashboard-queue-link" onClick={() => go('Production')}>Open production <ArrowRight size={16} aria-hidden="true" /></button>}
+          </div>}
+        </section>
+        {weekOpen ? <section className="panel dashboard-queue dashboard-week-open" aria-labelledby="dashboard-week-open-title">
+          <div className="dashboard-queue-heading"><h2 id="dashboard-week-open-title">This week is open</h2><p>No events, production or sales in the next 7 days or this month</p></div>
+          <div className="dashboard-week-actions">
+            {canWrite && onNewEvent ? <button type="button" className="btn secondary" onClick={onNewEvent}><CalendarDays size={17} aria-hidden="true" /> Add an event</button> : <button type="button" className="btn secondary" onClick={() => go('Events')}><CalendarDays size={17} aria-hidden="true" /> View events</button>}
+            {canWrite ? <button type="button" className="btn secondary" onClick={() => open('batch')}><CookingPot size={17} aria-hidden="true" /> Plan a run</button> : <button type="button" className="btn secondary" onClick={() => go('Production')}><CookingPot size={17} aria-hidden="true" /> Open production</button>}
+            {canWrite && financialReady ? <button type="button" className="btn secondary" onClick={() => open('sale')}><ChartNoAxesCombined size={17} aria-hidden="true" /> Record a sale</button> : <button type="button" className="btn secondary" onClick={() => go('Sales')}><ChartNoAxesCombined size={17} aria-hidden="true" /> View sales</button>}
+          </div>
+          {!financialReady && <p className="dashboard-caption">Recorded sales are not available yet.</p>}
+        </section> : <>
+          <DashboardQueue title="Upcoming events and orders" range="Next 7 days" rows={upcoming} empty="No events or orders are due in this window." action="View events" onAction={() => go('Events')} emptyAction={canWrite && onNewEvent ? { label: 'Add an event', run: onNewEvent } : undefined} />
+          <DashboardQueue title="Upcoming production" range="Next 7 days" rows={production.map((batch) => ({ key: batch.id, name: batch.name, detail: batch.date }))} empty="No production scheduled in this window." action="Open production" onAction={() => go('Production')} emptyAction={canWrite ? { label: 'Plan a run', run: () => open('batch') } : undefined} />
+          <DashboardQueue title="Recent sales" range="Month to date" rows={recent.map((sale) => ({ key: sale.id, name: sale.name || sale.channel || 'Sale', detail: `${sale.date}${knownNumber(sale.amount) ? ` · ${money(sale.amount)}` : ''}` }))} empty={financialReady ? 'No sales recorded this month.' : 'Recorded sales are not available yet.'} action="View sales" onAction={() => go('Sales')} emptyAction={canWrite && financialReady ? { label: 'Record a sale', run: () => open('sale') } : undefined} />
+        </>}
+        <DashboardQueue title="Low stock" range="Current stock · saved reorder points" rows={lowRows.map((item) => ({ key: item.id, name: item.name, detail: <span className="dashboard-stock-line"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /> {item.quantity === 0 ? 'Out' : 'Low'}</span> {quantity(item.quantity)} {unitLabel(item.unit)} on hand · reorder at {quantity(item.threshold)}</span> }))} empty={d.unconfigured || d.packagingUnconfigured ? 'No low stock identified. Some items still need reorder points.' : 'No tracked items are at or below their reorder point.'} action="Review stock" onAction={() => go('Pantry', 'Low stock')} />
+        <section className="panel dashboard-queue dashboard-attention" aria-labelledby="dashboard-attention-title">
+          <div className="dashboard-queue-heading"><h2 id="dashboard-attention-title">Needs attention</h2><p>Current setup</p></div>
+          {attentionCounts.length ? <ul>{attentionCounts.map(({ type, label }) => <li key={type} className="dashboard-attention-group"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /></span><strong>{label}</strong></li>)}</ul>
+            : <p className="dashboard-ok-line"><span className="status green"><CircleCheck size={12} aria-hidden="true" /> OK</span> No setup issues found in the records checked here.</p>}
+          <button type="button" className="text-button dashboard-queue-link" onClick={() => open('notifications')}>Review all <ArrowRight size={16} aria-hidden="true" /></button>
+        </section>
       </div>
       <details className="dashboard-overview">
       <summary>Inventory and financial overview</summary>
