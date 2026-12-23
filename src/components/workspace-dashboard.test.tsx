@@ -4,29 +4,64 @@ import { expect, it, vi } from 'vitest'
 import { WorkspaceDashboard } from './workspace-dashboard'
 import { demoData } from '@/lib/demo'
 
-it('opens Quick Add from the keyboard and navigates to existing sections', async () => {
+it('opens Quick Add from the keyboard and keeps shortcuts in the sidebar', async () => {
   const user = userEvent.setup()
   const open = vi.fn()
   const go = vi.fn()
   render(<WorkspaceDashboard workspace={demoData()} open={open} go={go} canWrite />)
-  const tiles = within(screen.getByRole('navigation', { name: 'Dashboard quick actions' }))
   await user.tab()
-  expect(tiles.getByRole('button', { name: 'New' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Quick Add' })).toHaveFocus()
   await user.keyboard('{Enter}')
   expect(open).toHaveBeenCalledWith('quick')
-  await user.click(tiles.getByRole('button', { name: 'Labels' }))
-  expect(go).toHaveBeenCalledWith('Labels')
-  expect(tiles.getAllByRole('button')).toHaveLength(11)
+  expect(screen.queryByRole('navigation', { name: 'Dashboard quick actions' })).not.toBeInTheDocument()
+  const today = within(screen.getByRole('region', { name: 'Today' }))
+  expect(today.getAllByRole('button')).toHaveLength(4)
+  await user.click(today.getByRole('button', { name: /Low stock/ }))
+  expect(go).toHaveBeenCalledWith('Pantry', 'Low stock')
+  await user.click(today.getByRole('button', { name: /Allergen review/ }))
+  expect(go).toHaveBeenCalledWith('Products')
 })
 
-it('offers one next action per empty queue and preserves read-only access', () => {
+it('shows one combined open-week card and preserves read-only access', async () => {
+  const user = userEvent.setup()
+  const go = vi.fn()
   const workspace = demoData()
   for (const key of Object.keys(workspace)) if (key !== 'settings') workspace[key] = []
-  render(<WorkspaceDashboard workspace={workspace} open={vi.fn()} go={vi.fn()} />)
-  expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument()
+  render(<WorkspaceDashboard workspace={workspace} open={vi.fn()} go={go} />)
+  expect(screen.queryByRole('button', { name: 'Quick Add' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Record a sale' })).not.toBeInTheDocument()
-  expect(screen.getAllByText(/No sales recorded this month/)[0]).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'This week is open' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Recent sales' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'View events' })).toBeVisible()
+  expect(screen.getByText('No upcoming run is planned.')).toBeVisible()
+})
+
+it('offers Plan a run and the three week actions to editors when nothing is scheduled', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const workspace = demoData()
+  for (const key of Object.keys(workspace)) if (key !== 'settings') workspace[key] = []
+  render(<WorkspaceDashboard workspace={workspace} open={open} go={vi.fn()} canWrite onNewEvent={vi.fn()} />)
+  const makeNext = within(screen.getByRole('region', { name: 'Make next' }))
+  await user.click(makeNext.getByRole('button', { name: 'Plan a run' }))
+  expect(open).toHaveBeenCalledWith('batch')
+  const week = within(screen.getByRole('region', { name: 'This week is open' }))
+  expect(week.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Add an event', 'Plan a run', 'Record a sale'])
+})
+
+it('shows the next planned run and groups attention items with counts', () => {
+  const workspace = demoData()
+  workspace.batches = [
+    { id: 'later', name: 'Sourdough loaves', status: 'planned', date: '2026-12-20' },
+    { id: 'soon', name: 'Cinnamon rolls', status: 'planned', date: '2026-12-07' },
+    { id: 'past', name: 'Old run', status: 'planned', date: '2026-12-01' },
+  ]
+  workspace.ingredients = [...workspace.ingredients, { id: 'x1', name: 'Rye', needsCostSetup: true }, { id: 'x2', name: 'Spelt', needsCostSetup: true }]
+  render(<WorkspaceDashboard workspace={workspace} today="2026-12-05" open={vi.fn()} go={vi.fn()} />)
+  expect(within(screen.getByRole('region', { name: 'Make next' })).getByText('Cinnamon rolls')).toBeVisible()
+  const attention = within(screen.getByRole('region', { name: 'Needs attention' }))
+  expect(attention.getByText(/ingredients? needs? cost setup/)).toBeVisible()
+  expect(attention.getAllByRole('button')).toHaveLength(1)
 })
 
 it('uses saved records and excludes sales and events outside the window', () => {
