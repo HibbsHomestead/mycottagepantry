@@ -7,7 +7,8 @@ import { demoData } from '@/lib/demo'
 it('leaves Quick Add to the top bar and keeps shortcuts in the sidebar', async () => {
   const user = userEvent.setup()
   const go = vi.fn()
-  render(<WorkspaceDashboard workspace={demoData()} open={vi.fn()} go={go} canWrite />)
+  const open = vi.fn()
+  render(<WorkspaceDashboard workspace={demoData()} open={open} go={go} canWrite />)
   expect(screen.queryByRole('button', { name: 'Quick Add' })).not.toBeInTheDocument()
   expect(screen.queryByRole('navigation', { name: 'Dashboard quick actions' })).not.toBeInTheDocument()
   const today = within(screen.getByRole('region', { name: 'Today' }))
@@ -15,7 +16,7 @@ it('leaves Quick Add to the top bar and keeps shortcuts in the sidebar', async (
   await user.click(today.getByRole('button', { name: /Low stock/ }))
   expect(go).toHaveBeenCalledWith('Pantry', 'Low stock')
   await user.click(today.getByRole('button', { name: /Allergen review/ }))
-  expect(go).toHaveBeenCalledWith('Products')
+  expect(open).toHaveBeenCalledWith('allergen-review')
 })
 
 it('shows one combined open-week card and preserves read-only access', async () => {
@@ -31,7 +32,7 @@ it('shows one combined open-week card and preserves read-only access', async () 
   expect(screen.getByText('No upcoming run is planned.')).toBeVisible()
 })
 
-it('offers Plan a run and the three week actions to editors when nothing is scheduled', async () => {
+it('offers Plan a run and the two week actions to editors when nothing is scheduled', async () => {
   const user = userEvent.setup()
   const open = vi.fn()
   const workspace = demoData()
@@ -64,6 +65,7 @@ it('uses saved records and excludes sales and events outside the window', () => 
   workspace.sales = [{ id: 'current', name: 'Market sale', date: '2026-12-03', amount: 12.5 }, { id: 'old', name: 'Previous sale', date: '2026-11-30', amount: 100 }]
   workspace.events = [{ id: 'pickup', name: 'Sunday pickup', status: 'Scheduled', startDate: '2026-12-06' }, { id: 'later', name: 'Later market', status: 'Scheduled', startDate: '2026-12-12' }]
   render(<WorkspaceDashboard workspace={workspace} today="2026-12-05" open={vi.fn()} go={vi.fn()} />)
+  expect(screen.queryByRole('heading', { name: 'This week is open' })).not.toBeInTheDocument()
   expect(screen.getByText('Market sale')).toBeVisible()
   expect(screen.getByText('Sunday pickup')).toBeVisible()
   expect(screen.queryByText('Previous sale')).not.toBeInTheDocument()
@@ -80,6 +82,16 @@ it('labels how many low-stock items are shown and links to the full list', async
   const low = within(screen.getByRole('region', { name: 'Low stock' }))
   expect(low.getByText('Showing 4 of 6')).toBeVisible()
   expect(low.getAllByRole('listitem')).toHaveLength(4)
-  await user.click(low.getByRole('button', { name: /View full list/ }))
+  await user.click(low.getByRole('button', { name: /Review stock/ }))
   expect(go).toHaveBeenCalledWith('Pantry', 'Low stock')
+})
+
+
+it('keeps past sales visible without closing the upcoming week', () => {
+  const workspace = demoData()
+  for (const key of Object.keys(workspace)) if (key !== 'settings') workspace[key] = []
+  workspace.sales = [{ id: 'past', name: 'Past sale', date: '2026-12-04', amount: 12.5 }]
+  render(<WorkspaceDashboard workspace={workspace} today="2026-12-05" open={vi.fn()} go={vi.fn()} />)
+  expect(screen.getByRole('heading', { name: 'This week is open' })).toBeVisible()
+  expect(screen.getByText('Past sale')).toBeVisible()
 })
