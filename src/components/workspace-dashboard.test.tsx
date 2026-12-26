@@ -4,15 +4,11 @@ import { expect, it, vi } from 'vitest'
 import { WorkspaceDashboard } from './workspace-dashboard'
 import { demoData } from '@/lib/demo'
 
-it('opens Quick Add from the keyboard and keeps shortcuts in the sidebar', async () => {
+it('leaves Quick Add to the top bar and keeps shortcuts in the sidebar', async () => {
   const user = userEvent.setup()
-  const open = vi.fn()
   const go = vi.fn()
-  render(<WorkspaceDashboard workspace={demoData()} open={open} go={go} canWrite />)
-  await user.tab()
-  expect(screen.getByRole('button', { name: 'Quick Add' })).toHaveFocus()
-  await user.keyboard('{Enter}')
-  expect(open).toHaveBeenCalledWith('quick')
+  render(<WorkspaceDashboard workspace={demoData()} open={vi.fn()} go={go} canWrite />)
+  expect(screen.queryByRole('button', { name: 'Quick Add' })).not.toBeInTheDocument()
   expect(screen.queryByRole('navigation', { name: 'Dashboard quick actions' })).not.toBeInTheDocument()
   const today = within(screen.getByRole('region', { name: 'Today' }))
   expect(today.getAllByRole('button')).toHaveLength(4)
@@ -23,7 +19,6 @@ it('opens Quick Add from the keyboard and keeps shortcuts in the sidebar', async
 })
 
 it('shows one combined open-week card and preserves read-only access', async () => {
-  const user = userEvent.setup()
   const go = vi.fn()
   const workspace = demoData()
   for (const key of Object.keys(workspace)) if (key !== 'settings') workspace[key] = []
@@ -46,7 +41,7 @@ it('offers Plan a run and the three week actions to editors when nothing is sche
   await user.click(makeNext.getByRole('button', { name: 'Plan a run' }))
   expect(open).toHaveBeenCalledWith('batch')
   const week = within(screen.getByRole('region', { name: 'This week is open' }))
-  expect(week.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Add an event', 'Plan a run', 'Record a sale'])
+  expect(week.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Add an event', 'Record a sale'])
 })
 
 it('shows the next planned run and groups attention items with counts', () => {
@@ -73,4 +68,18 @@ it('uses saved records and excludes sales and events outside the window', () => 
   expect(screen.getByText('Sunday pickup')).toBeVisible()
   expect(screen.queryByText('Previous sale')).not.toBeInTheDocument()
   expect(screen.queryByText('Later market')).not.toBeInTheDocument()
+})
+
+it('labels how many low-stock items are shown and links to the full list', async () => {
+  const user = userEvent.setup()
+  const go = vi.fn()
+  const workspace = demoData()
+  workspace.ingredients = Array.from({ length: 6 }, (_, index) => ({ id: `low${index}`, name: `Low item ${index}`, quantity: 0, threshold: 2, unit: 'g' }))
+  workspace.packaging = []
+  render(<WorkspaceDashboard workspace={workspace} open={vi.fn()} go={go} />)
+  const low = within(screen.getByRole('region', { name: 'Low stock' }))
+  expect(low.getByText('Showing 4 of 6')).toBeVisible()
+  expect(low.getAllByRole('listitem')).toHaveLength(4)
+  await user.click(low.getByRole('button', { name: /View full list/ }))
+  expect(go).toHaveBeenCalledWith('Pantry', 'Low stock')
 })
