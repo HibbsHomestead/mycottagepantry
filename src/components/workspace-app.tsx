@@ -1140,6 +1140,7 @@ export function WorkspaceApp() {
         'recipe-detail',
         'ingredient-detail',
         'label-preview',
+        'allergen-review',
         'export',
       ].includes(kind)
     ) {
@@ -1775,6 +1776,10 @@ export function WorkspaceApp() {
   )[page]
   const activeNavigation = route.section
   if (!ready) return <OvenLoading error={error} retry={() => void load()} />
+  const setupIssues = modal === 'notifications' || modal === 'allergen-review'
+    ? dashboardSetupIssues(state).filter((issue) => modal === 'notifications' || issue.type === 'allergen')
+    : []
+
   return (
     <ItemCopyProvider enabled={ready && ['Owner', 'Manager'].includes(role)} onCopy={(table, item) => {
       if (!['Owner', 'Manager'].includes(role)) return
@@ -4056,6 +4061,7 @@ export function WorkspaceApp() {
                     quick: 'Quick Add',
                     help: 'Help & support',
                     notifications: 'Needs attention',
+                    'allergen-review': 'Allergen review',
                     workspace: 'Your oven',
                     journal: 'Post a balanced entry',
                     import: 'Bring your records along',
@@ -6444,10 +6450,11 @@ export function WorkspaceApp() {
               ))}
             </div>
           )}
-          {modal === 'notifications' && (
+          {(modal === 'notifications' || modal === 'allergen-review') && (
             <div className="picker-list">
-              {dashboardSetupIssues(state).map((issue) => <button type="button" key={issue.key} onClick={() => open(issue.kind, issue.item)}><TriangleAlert size={18} aria-hidden="true" /><span><strong>{issue.name}</strong><small>{issue.detail}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}
-              {[
+              {setupIssues.map((issue) => <button type="button" key={issue.key} onClick={() => open(issue.kind, issue.item)}><TriangleAlert size={18} aria-hidden="true" /><span><strong>{issue.name}</strong><small>{issue.detail}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}
+              {modal === 'allergen-review' && setupIssues.length === 0 && <p>No products need allergen review.</p>}
+              {modal === 'notifications' && [
                 ...low.map((i) => ({
                   name: i.name,
                   detail: `Low stock · ${inventoryQuantity(i.quantity)} ${i.unit} left`,
