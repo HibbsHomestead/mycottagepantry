@@ -57,7 +57,7 @@ export function nextPlannedRun(workspace: Workspace, today: string) {
     .sort((first, second) => first.date.localeCompare(second.date))[0]
 }
 
-function DashboardQueue({ title, range, rows, empty, action, onAction, emptyAction }: {
+function DashboardQueue({ title, range, rows, empty, action, onAction, emptyAction, className = '', showCount = false }: {
   title: string
   range: string
   rows: { key: string; name: string; detail: ReactNode }[]
@@ -65,12 +65,16 @@ function DashboardQueue({ title, range, rows, empty, action, onAction, emptyActi
   action: string
   onAction: () => void
   emptyAction?: { label: string; run: () => void }
+  className?: string
+  showCount?: boolean
 }) {
   const link = rows.length || !emptyAction ? { label: action, run: onAction } : emptyAction
   const linkButton = <button type="button" className="text-button dashboard-queue-link" onClick={link.run}>{link.label} <ArrowRight size={16} aria-hidden="true" /></button>
-  return <section className="panel dashboard-queue">
+  const shown = Math.min(rows.length, 4)
+  return <section className={`panel dashboard-queue ${className}`.trim()} aria-label={title}>
     <div className="dashboard-queue-heading"><h2>{title}</h2><p>{range}</p></div>
     {rows.length ? <>
+      {showCount && <p className="dashboard-queue-count">Showing {shown} of {rows.length}</p>}
       <ul>{rows.slice(0, 4).map((row) => <li key={row.key}><strong>{row.name}</strong><span>{row.detail}</span></li>)}</ul>
       {linkButton}
     </> : <div className="dashboard-queue-empty"><p>{empty}</p>{linkButton}</div>}
@@ -120,9 +124,6 @@ export function WorkspaceDashboard({
   ] as const
   return (
     <div className="dashboard-preview">
-      {canWrite && <div className="dashboard-quick-add">
-        <button type="button" className="btn secondary dashboard-tile-new" aria-haspopup="dialog" onClick={() => open('quick')}><Plus size={20} aria-hidden="true" /> Quick Add</button>
-      </div>}
       <section className="dashboard-today" aria-labelledby="dashboard-today-title">
         <h2 id="dashboard-today-title" className="dashboard-today-title">Today</h2>
         <div className="dashboard-today-stats">
@@ -133,6 +134,7 @@ export function WorkspaceDashboard({
         </div>
       </section>
       <div className="dashboard-queues">
+        <div className="dashboard-queue-column">
         <section className="panel dashboard-queue dashboard-make-next" aria-labelledby="dashboard-make-next-title">
           <div className="dashboard-queue-heading"><h2 id="dashboard-make-next-title">Make next</h2><p>Next planned production run</p></div>
           {nextRun ? <>
@@ -152,7 +154,6 @@ export function WorkspaceDashboard({
           <div className="dashboard-queue-heading"><h2 id="dashboard-week-open-title">This week is open</h2><p>No events, production or sales in the next 7 days or this month</p></div>
           <div className="dashboard-week-actions">
             {canWrite && onNewEvent ? <button type="button" className="btn secondary" onClick={onNewEvent}><CalendarDays size={17} aria-hidden="true" /> Add an event</button> : <button type="button" className="btn secondary" onClick={() => go('Events')}><CalendarDays size={17} aria-hidden="true" /> View events</button>}
-            {canWrite ? <button type="button" className="btn secondary" onClick={() => open('batch')}><CookingPot size={17} aria-hidden="true" /> Plan a run</button> : <button type="button" className="btn secondary" onClick={() => go('Production')}><CookingPot size={17} aria-hidden="true" /> Open production</button>}
             {canWrite && financialReady ? <button type="button" className="btn secondary" onClick={() => open('sale')}><ChartNoAxesCombined size={17} aria-hidden="true" /> Record a sale</button> : <button type="button" className="btn secondary" onClick={() => go('Sales')}><ChartNoAxesCombined size={17} aria-hidden="true" /> View sales</button>}
           </div>
           {!financialReady && <p className="dashboard-caption">Recorded sales are not available yet.</p>}
@@ -161,13 +162,14 @@ export function WorkspaceDashboard({
           <DashboardQueue title="Upcoming production" range="Next 7 days" rows={production.map((batch) => ({ key: batch.id, name: batch.name, detail: batch.date }))} empty="No production scheduled in this window." action="Open production" onAction={() => go('Production')} emptyAction={canWrite ? { label: 'Plan a run', run: () => open('batch') } : undefined} />
           <DashboardQueue title="Recent sales" range="Month to date" rows={recent.map((sale) => ({ key: sale.id, name: sale.name || sale.channel || 'Sale', detail: `${sale.date}${knownNumber(sale.amount) ? ` · ${money(sale.amount)}` : ''}` }))} empty={financialReady ? 'No sales recorded this month.' : 'Recorded sales are not available yet.'} action="View sales" onAction={() => go('Sales')} emptyAction={canWrite && financialReady ? { label: 'Record a sale', run: () => open('sale') } : undefined} />
         </>}
-        <DashboardQueue title="Low stock" range="Current stock · saved reorder points" rows={lowRows.map((item) => ({ key: item.id, name: item.name, detail: <span className="dashboard-stock-line"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /> {item.quantity === 0 ? 'Out' : 'Low'}</span> {quantity(item.quantity)} {unitLabel(item.unit)} on hand · reorder at {quantity(item.threshold)}</span> }))} empty={d.unconfigured || d.packagingUnconfigured ? 'No low stock identified. Some items still need reorder points.' : 'No tracked items are at or below their reorder point.'} action="Review stock" onAction={() => go('Pantry', 'Low stock')} />
         <section className="panel dashboard-queue dashboard-attention" aria-labelledby="dashboard-attention-title">
           <div className="dashboard-queue-heading"><h2 id="dashboard-attention-title">Needs attention</h2><p>Current setup</p></div>
           {attentionCounts.length ? <ul>{attentionCounts.map(({ type, label }) => <li key={type} className="dashboard-attention-group"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /></span><strong>{label}</strong></li>)}</ul>
             : <p className="dashboard-ok-line"><span className="status green"><CircleCheck size={12} aria-hidden="true" /> OK</span> No setup issues found in the records checked here.</p>}
           <button type="button" className="text-button dashboard-queue-link" onClick={() => open('notifications')}>Review all <ArrowRight size={16} aria-hidden="true" /></button>
         </section>
+        </div>
+        <DashboardQueue title="Low stock" range="Current stock · saved reorder points" rows={lowRows.map((item) => ({ key: item.id, name: item.name, detail: <span className="dashboard-stock-line"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /> {item.quantity === 0 ? 'Out' : 'Low'}</span> {quantity(item.quantity)} {unitLabel(item.unit)} on hand · reorder at {quantity(item.threshold)}</span> }))} empty={d.unconfigured || d.packagingUnconfigured ? 'No low stock identified. Some items still need reorder points.' : 'No tracked items are at or below their reorder point.'} action="View full list" className="dashboard-low-stock" showCount onAction={() => go('Pantry', 'Low stock')} />
       </div>
       <details className="dashboard-overview">
       <summary>Inventory and financial overview</summary>
