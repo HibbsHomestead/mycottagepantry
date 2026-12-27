@@ -267,41 +267,6 @@
   font-size: var(--text-caption, 1rem);
   line-height: 1.6;
 }
-.public-workflow {
-  background: var(--surface-soft);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  padding: 33px 0 30px;
-}
-.public-workflow .public-eyebrow {
-  margin-bottom: 18px;
-}
-.workflow-chain {
-  display: flex;
-  justify-content: space-between;
-  gap: 15px;
-}
-.workflow-chain > span {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  font-size: 20px;
-  font-weight: 600;
-}
-.workflow-chain small {
-  font: var(--text-caption)/1.5 var(--font-body);
-  color: var(--muted);
-}
-.workflow-chain svg {
-  width: 20px;
-  color: var(--muted);
-  margin-left: 15px;
-}
-.public-workflow p:last-child {
-  font-size: var(--text-caption, 1rem);
-  color: var(--muted);
-  margin: 23px 0 0;
-}
 .public-story {
   display: grid;
   grid-template-columns: 1fr 1.1fr;
@@ -635,14 +600,6 @@
   .hero-copy h1 {
     font-size: 3rem;
   }
-  .workflow-chain {
-    flex-wrap: wrap;
-    justify-content: start;
-    gap: 22px;
-  }
-  .workflow-chain > span {
-    font-size: 19px;
-  }
   .public-cta {
     margin-left: 30px;
     margin-right: 30px;
@@ -726,18 +683,6 @@
   }
   .public-actions {
     gap: 20px;
-  }
-  .workflow-chain {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 22px 12px;
-  }
-  .workflow-chain > span {
-    font-size: var(--public-control);
-    gap: 6px;
-  }
-  .workflow-chain svg {
-    display: none;
   }
   .public-story {
     grid-template-columns: 1fr;
@@ -1645,16 +1590,6 @@
   margin-top: 14px;
   text-align: right;
 }
-.public-workflow {
-  padding-block: 30px;
-}
-.workflow-chain {
-  flex-wrap: wrap;
-  gap: 16px 24px;
-}
-.workflow-chain > span {
-  font-size: 1.125rem;
-}
 .public-story {
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
   gap: clamp(2rem, 4vw, 4rem);
@@ -1734,5 +1669,216 @@
   }
   .public-story > div:first-child {
     max-width: none;
+  }
+}
+
+.public-hero-logo {
+  display: block;
+  width: clamp(145px, 13vw, 174px);
+  height: auto;
+  margin-bottom: 1.25rem;
+}
+
+.public-site:has(.public-workflow) > .workspace-background .inventory-sprig {
+  display: none;
+}
+
+.public-workflow {
+  position: relative;
+  overflow: hidden;
+  padding-block: clamp(2rem, 4vw, 3.75rem);
+  background: color-mix(in srgb, var(--primary) 10%, var(--background));
+  border-block: 1px solid var(--border);
+}
+
+.public-workflow > .workspace-background {
+  --inventory-art-line: color-mix(
+    in srgb,
+    var(--primary) 55%,
+    var(--background)
+  );
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.public-workflow :is(.inventory-flow, .inventory-sprig-right) {
+  display: none;
+}
+
+.public-workflow .inventory-sprig {
+  width: 72px;
+  height: 162px;
+  top: auto;
+  bottom: -14px;
+  opacity: 0.65;
+}
+
+.public-workflow .inventory-sprig-left {
+  left: -48px;
+}
+.public-workflow .inventory-sprig-bottom {
+  right: -48px;
+}
+
+.workflow-content {
+  position: relative;
+  text-align: center;
+}
+
+.workflow-content h2 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.3rem);
+  line-height: 1.12;
+}
+
+.workflow-intro {
+  margin: 0.65rem 0 1.65rem;
+  font-size: clamp(1.05rem, 2vw, 1.25rem);
+  color: var(--muted);
+}
+
+.workflow-chain {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(20px, 2.5vw, 36px);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.workflow-chain li {
+  position: relative;
+}
+
+.workflow-chain a {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  height: 100%;
+  padding: clamp(0.65rem, 1.4vw, 1.3rem);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: inherit;
+  text-decoration: none;
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--primary) 9%, transparent);
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.workflow-chain a:is(:hover, :focus-visible) {
+  transform: translateY(-4px);
+  box-shadow: 0 10px 20px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.workflow-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 0.35rem;
+}
+
+.workflow-number {
+  font-size: clamp(1.65rem, 2.7vw, 2.35rem);
+  font-weight: 750;
+  color: var(--primary);
+  line-height: 1;
+}
+
+.workflow-icon {
+  display: grid;
+  place-items: center;
+  width: clamp(34px, 4vw, 52px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  color: var(--primary);
+}
+
+.workflow-chain strong {
+  font-size: clamp(1.05rem, 1.65vw, 1.35rem);
+  line-height: 1.2;
+}
+
+.workflow-arrow {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin-left: calc((clamp(20px, 2.5vw, 36px) - 18px) / 2);
+  transform: translateY(-50%);
+  color: var(--primary);
+  pointer-events: none;
+}
+
+.workflow-callout {
+  width: fit-content;
+  margin: 1.5rem auto 0;
+  padding: 0.85rem 1.25rem;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 11%, var(--background));
+  font-size: clamp(1.05rem, 2vw, 1.2rem);
+  font-weight: 600;
+}
+
+@media (max-width: 740px) {
+  .public-hero-logo {
+    width: 128px;
+  }
+
+  .workflow-chain {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+
+  .workflow-chain a {
+    padding: 1rem;
+  }
+
+  .workflow-arrow {
+    display: none;
+  }
+
+  .workflow-chain li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 34px;
+    height: 22px;
+    border-left: 2px solid var(--accent-border);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .workflow-content {
+      animation: workflow-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 32%;
+    }
+  }
+}
+
+@keyframes workflow-reveal {
+  from {
+    opacity: 0.65;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workflow-chain a {
+    transition: none;
+  }
+
+  .workflow-chain a:is(:hover, :focus-visible) {
+    transform: none;
   }
 }
