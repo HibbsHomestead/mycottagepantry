@@ -10,6 +10,8 @@ import {
   ChartNoAxesCombined,
   Croissant,
   Menu,
+  Pause,
+  Play,
   Wheat,
   X,
 } from 'lucide-react'
@@ -26,7 +28,7 @@ import {
 import type { CSSProperties } from 'react'
 import './public-site.css'
 
-export function PublicSite({ children }: { children: ReactNode }) {
+export function PublicSite({ children, home = false }: { children: ReactNode; home?: boolean }) {
   useWorkspaceViewport()
   useEffect(() => {
     applyAppearance(defaultAppearance)
@@ -73,10 +75,10 @@ export function PublicSite({ children }: { children: ReactNode }) {
   }, [])
   return (
     <div
-      className="public-site"
+      className={home ? 'public-site public-home' : 'public-site'}
       style={appearanceVariables(defaultAppearance) as CSSProperties}
     >
-      <WorkspaceBackground />
+      {!home && <WorkspaceBackground />}
       <a className="public-skip" href="#main">
         Skip to content
       </a>
@@ -153,39 +155,116 @@ export function CreateAccountLink() {
 const workflowSteps = [
   {
     label: 'Ingredients',
-    description: 'Track what you use.',
+    description: 'Track what you buy and what it costs.',
     icon: Wheat,
     target: 'inventory',
   },
   {
     label: 'Recipes',
-    description: 'See what each recipe costs.',
+    description: 'See the true cost of every batch.',
     icon: BookOpen,
     target: 'recipes',
   },
   {
     label: 'Products',
-    description: 'Price with confidence.',
+    description: 'Set prices with the margin in view.',
     icon: Croissant,
     target: 'costing',
   },
   {
     label: 'Production',
-    description: 'Plan and record your batches.',
+    description: 'Plan runs and keep your stock current.',
     icon: CalendarDays,
     target: 'production',
   },
   {
     label: 'Business results',
-    description: 'See how your bakery is doing.',
+    description: 'See sales, costs and profit in one place.',
     icon: ChartNoAxesCombined,
     target: 'finances',
   },
 ]
 
+const demoSlides = [
+  { image: 'home-products', label: 'Products', description: 'Product photos, prices and stock' },
+  { image: 'pantry', label: 'Ingredients', description: 'Ingredient inventory and purchase information' },
+  { image: 'recipes', label: 'Recipes', description: 'Recipe records in the demo oven' },
+  { image: 'production', label: 'Production', description: 'Production runs in the demo oven' },
+  { image: 'finances', label: 'Business results', description: 'The Finance Tax Center in the demo oven' },
+]
+
+function HomeReel() {
+  const [index, setIndex] = useState(0)
+  const [playing, setPlaying] = useState(false)
+
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const syncMotion = () => setPlaying(!motion.matches)
+    syncMotion()
+    motion.addEventListener('change', syncMotion)
+    return () => motion.removeEventListener('change', syncMotion)
+  }, [])
+
+  useEffect(() => {
+    if (!playing) return
+    const timer = window.setTimeout(() => {
+      setIndex((current) => (current + 1) % demoSlides.length)
+    }, 5500)
+    return () => window.clearTimeout(timer)
+  }, [index, playing])
+
+  const slide = demoSlides[index]
+  return (
+    <figure className="home-reel" aria-label="Cottage Pantry demo oven screenshots">
+      <div className="hero-screen">
+        <div className="browser-chrome" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <span>Cottage Pantry / {slide.label}</span>
+        </div>
+        <img
+          src={'/screenshots/' + slide.image + '.webp'}
+          alt={slide.description}
+          width={1440}
+          height={960}
+          loading="lazy"
+          decoding="async"
+        />
+      </div>
+      <div className="home-reel-controls">
+        {demoSlides.map(({ label }, slideIndex) => (
+          <button
+            key={label}
+            type="button"
+            className="home-reel-dot"
+            aria-label={`Show ${label}`}
+            aria-current={index === slideIndex ? 'true' : undefined}
+            onClick={() => {
+              setPlaying(false)
+              setIndex(slideIndex)
+            }}
+          />
+        ))}
+        <button
+          type="button"
+          className="home-reel-toggle"
+          aria-label={playing ? 'Pause reel' : 'Play reel'}
+          onClick={() => setPlaying(!playing)}
+        >
+          {playing ? <Pause size={18} /> : <Play size={18} />}
+        </button>
+      </div>
+      <figcaption aria-live={playing ? 'off' : 'polite'}>
+        {slide.label} · Actual oven · demonstration data
+      </figcaption>
+    </figure>
+  )
+}
+
 export function HomePage() {
   return (
-    <PublicSite>
+    <PublicSite home>
       <section className="public-hero public-width">
         <div className="hero-copy">
           <img
@@ -213,10 +292,10 @@ export function HomePage() {
           <div className="public-actions">
             <CreateAccountLink />
             <a className="public-text-link" href="/pricing">
-              View Plans <ArrowRight size={17} />
+              View Plans
             </a>
             <a className="public-text-link" href="/features">
-              Take a look inside <ArrowRight size={17} />
+              Take a look inside
             </a>
           </div>
           <p className="public-fine">
@@ -232,35 +311,9 @@ export function HomePage() {
               <em>with the numbers connected.</em>
             </span>
           </div>
-          <figure className="hero-screen">
-            <div className="browser-chrome">
-              <i />
-              <i />
-              <i />
-              <span>Cottage Pantry / Products</span>
-            </div>
-            <picture>
-              <source
-                media="(max-width: 780px)"
-                srcSet="/screenshots/home-products-mobile.webp"
-                width="390"
-                height="960"
-              />
-              <img
-                src="/screenshots/home-products.webp"
-                alt="Current Cottage Pantry products with bread and cookie photographs, prices and stock using demonstration data"
-                width="1440"
-                height="960"
-                fetchPriority="high"
-                decoding="async"
-              />
-            </picture>
-            <figcaption>Actual oven · demonstration data</figcaption>
-          </figure>
+          <HomeReel />
           <div className="hero-note">
-            From a bag of flour
-            <br />
-            to a better-informed price.
+            From a bag of flour to a better-informed price.
           </div>
         </div>
       </section>

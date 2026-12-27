@@ -1299,7 +1299,7 @@
   line-height: 1.5;
 }
 .plan-details-table .plan-group th {
-  background: color-mix(in srgb, var(--primary) 10%, var(--background));
+  background: #eee7f3;
   color: var(--primary);
   position: static;
 }
@@ -1679,14 +1679,10 @@
   margin-bottom: 1.25rem;
 }
 
-.public-site:has(.public-workflow) > .workspace-background .inventory-sprig {
-  display: none;
-}
-
 .public-workflow {
   position: relative;
   overflow: hidden;
-  padding-block: clamp(2rem, 4vw, 3.75rem);
+  padding-block: var(--public-section-space);
   background: color-mix(in srgb, var(--primary) 10%, var(--background));
   border-block: 1px solid var(--border);
 }
@@ -1711,14 +1707,14 @@
   height: 162px;
   top: auto;
   bottom: -14px;
-  opacity: 0.65;
+  opacity: 0.28;
 }
 
 .public-workflow .inventory-sprig-left {
-  left: -48px;
+  left: -37px;
 }
 .public-workflow .inventory-sprig-bottom {
-  right: -48px;
+  right: -37px;
 }
 
 .workflow-content {
@@ -1732,7 +1728,7 @@
   line-height: 1.12;
 }
 
-.workflow-intro {
+.public-site .workflow-intro {
   margin: 0.65rem 0 1.65rem;
   font-size: clamp(1.05rem, 2vw, 1.25rem);
   color: var(--muted);
@@ -1814,7 +1810,7 @@
   pointer-events: none;
 }
 
-.workflow-callout {
+.public-site .workflow-callout {
   width: fit-content;
   margin: 1.5rem auto 0;
   padding: 0.85rem 1.25rem;
@@ -1822,6 +1818,24 @@
   background: color-mix(in srgb, var(--primary) 11%, var(--background));
   font-size: clamp(1.05rem, 2vw, 1.2rem);
   font-weight: 600;
+}
+
+@media (min-width: 741px) and (max-width: 1024px) {
+  .workflow-chain {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .workflow-chain li {
+    grid-column: span 2;
+  }
+
+  .workflow-chain li:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+
+  .workflow-chain li:nth-child(3) .workflow-arrow {
+    display: none;
+  }
 }
 
 @media (max-width: 740px) {
@@ -1839,16 +1853,19 @@
   }
 
   .workflow-arrow {
-    display: none;
+    top: calc(100% + 11px);
+    left: 26px;
+    margin: 0;
+    transform: translateY(-50%) rotate(90deg);
   }
 
   .workflow-chain li:not(:last-child)::after {
     content: "";
     position: absolute;
     top: 100%;
-    left: 34px;
+    left: 35px;
     height: 22px;
-    border-left: 2px solid var(--accent-border);
+    border-left: 1px solid var(--accent-border);
   }
 }
 
@@ -1880,5 +1897,161 @@
 
   .workflow-chain a:is(:hover, :focus-visible) {
     transform: none;
+  }
+}
+
+body .public-site.public-home {
+  --public-width: 96rem;
+  --public-section-space: clamp(3.5rem, 4vw, 4.5rem);
+  --font-heading: var(--font-body);
+  background: #faf8f5;
+}
+
+.public-home .public-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  max-width: none;
+  padding: 8px max(var(--public-gutter), calc((100% - var(--public-width)) / 2 + var(--public-gutter)));
+  background: #faf8f5;
+}
+
+.public-home .public-brand img {
+  width: 52px;
+  height: 44px;
+}
+
+.public-home .public-brand > span {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.public-home .public-brand small {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.public-home :is(.public-header, .public-actions) .public-button {
+  border-radius: 999px;
+  padding: 8px 16px;
+}
+
+.public-home .public-hero {
+  padding-block: clamp(36px, 3.4vw, 56px);
+}
+
+.public-home .public-hero-logo {
+  width: 144px;
+  margin-bottom: 10px;
+}
+
+.public-home .hero-copy h1 {
+  margin-block: 10px 14px;
+}
+
+.public-home .hero-copy p {
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.public-home .hero-copy .public-fine {
+  margin: 0;
+}
+
+.public-home .public-actions {
+  gap: 8px 18px;
+  margin-block: 14px 10px;
+}
+
+.public-home .public-actions .public-text-link {
+  font-size: var(--public-control);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.home-reel {
+  margin: 0;
+  text-align: center;
+  font-size: var(--public-control);
+  color: var(--muted);
+}
+
+.home-reel .hero-screen img {
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+}
+
+.home-reel-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.home-reel-controls button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.home-reel-dot {
+  background: transparent;
+}
+
+.home-reel-dot::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.home-reel-dot:is([aria-current], :hover)::before {
+  background: currentColor;
+}
+
+.home-reel-toggle {
+  background: var(--surface-soft);
+}
+
+.workflow-chain li:has(.workflow-arrow)::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: clamp(20px, 2.5vw, 36px);
+  border-top: 1px solid var(--accent-border);
+  pointer-events: none;
+}
+
+@media (min-width: 741px) and (max-width: 1024px) {
+  .workflow-chain li:nth-child(3)::before {
+    display: none;
+  }
+}
+
+@media (max-width: 740px) {
+  .workflow-chain li::before {
+    display: none;
+  }
+}
+
+@media (max-width: 740px) {
+  .public-workflow .inventory-sprig-left {
+    display: none;
+  }
+
+  .public-workflow .inventory-sprig-bottom {
+    width: 56px;
+    height: 126px;
   }
 }
