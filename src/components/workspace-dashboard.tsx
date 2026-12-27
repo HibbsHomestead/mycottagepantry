@@ -107,11 +107,10 @@ function DashboardWelcome({ firstName, businessName, today, timeZone, summary, c
   const greeting = hour === undefined ? 'Welcome back' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
   return (
-    <header className="panel page-heading dashboard-photo-banner">
-      <img src="/assets/dashboard/bread.webp" alt="" width={1120} height={455} decoding="async" />
-      <div className="dashboard-photo-caption">
+    <header className="panel page-heading dashboard-hero">
+      <div className="dashboard-hero-caption">
         <h1 aria-label="Dashboard">{greeting}{firstName && `, ${firstName}`}</h1>
-        <p className="dashboard-photo-business">
+        <p className="dashboard-hero-business">
           {businessName && `${businessName} · `}
           <time dateTime={day}>{date.toLocaleDateString(undefined, {
             weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
