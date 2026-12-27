@@ -2172,6 +2172,7 @@ export function WorkspaceApp() {
                   financialReady={ready}
                   canWrite={['Owner', 'Manager'].includes(role)}
                   today={ovenToday(business)}
+                  firstName={demo || role === 'Owner' ? business.owner?.trim().split(/\s+/)[0] : undefined}
                   onNewEvent={() => openDashboardCreate('dashboard-event')}
                   go={go}
                   open={open}

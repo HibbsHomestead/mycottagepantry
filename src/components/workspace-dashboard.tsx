@@ -16,9 +16,9 @@ import {
 import { convert, money, unitLabel, type Workspace, type Item } from '@/lib/domain'
 import { dashboardData, knownNumber } from '@/lib/dashboard'
 import { activeProduction, productionOrderInvoices } from '@/lib/production-destinations'
-import { ovenToday } from '@/lib/oven-dates'
+import { ovenToday, ovenTimezone } from '@/lib/oven-dates'
 import { resolveLabelData } from '@/lib/label-studio'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { MonthlyFinanceCard } from './monthly-finance-card'
 import './workspace-dashboard.css'
 type Props = {
@@ -26,6 +26,7 @@ type Props = {
   financialReady?: boolean
   canWrite?: boolean
   today?: string
+  firstName?: string
   onNewEvent?: () => void
   go: (page: string, sub?: string) => void
   open: (kind: string, item?: Item) => void
@@ -81,6 +82,42 @@ function DashboardQueue({ title, range, rows, empty, action, onAction, emptyActi
   </section>
 }
 
+const bannerPhotos = ['bread.webp', 'cookies.webp', 'pantry.webp']
+
+function DashboardPhotoBanner({ firstName, today, timeZone }: {
+  firstName?: string
+  today: string
+  timeZone: string
+}) {
+  const [now, setNow] = useState<Date>()
+  useEffect(() => {
+    setNow(new Date())
+    const timer = window.setInterval(() => setNow(new Date()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const day = now ? ovenToday({ timezone: timeZone }, now) : today
+  const date = new Date(`${day}T12:00:00Z`)
+  const dayNumber = Math.floor(date.getTime() / 86_400_000)
+  const photo = bannerPhotos[dayNumber % bannerPhotos.length]
+  const hour = now && Number(new Intl.DateTimeFormat('en', {
+    timeZone, hour: 'numeric', hourCycle: 'h23',
+  }).format(now))
+  const greeting = hour === undefined ? 'Welcome' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+
+  return (
+    <section className="panel dashboard-photo-banner" aria-labelledby="dashboard-greeting">
+      <img src={`/assets/dashboard/${photo}`} alt="" width={1120} height={455} loading="lazy" decoding="async" />
+      <div className="dashboard-photo-caption">
+        <h2 id="dashboard-greeting">{greeting}{firstName && `, ${firstName}`}</h2>
+        <time dateTime={day}>{date.toLocaleDateString(undefined, {
+          weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+        })}</time>
+      </div>
+    </section>
+  )
+}
+
 export function WorkspaceDashboard({
   workspace: w,
   go,
@@ -89,6 +126,7 @@ export function WorkspaceDashboard({
   canWrite = false,
   today = ovenToday(w.settings[0]),
   onNewEvent,
+  firstName,
 }: Props) {
   const d = dashboardData(w),
     max = Math.max(1, ...d.trend.map(([, value]) => value)),
@@ -176,6 +214,7 @@ export function WorkspaceDashboard({
         {!weekOpen && <DashboardQueue title="Upcoming production" range="Next 7 days" rows={production.map((batch) => ({ key: batch.id, name: batch.name, detail: batch.date }))} empty="No production scheduled in this window." action="Open production" onAction={() => go('Production')} emptyAction={canWrite ? { label: 'Plan a run', run: () => open('batch') } : undefined} />}
         {(!weekOpen || recent.length > 0) && <DashboardQueue title="Recent sales" range="Month to date" rows={recent.map((sale) => ({ key: sale.id, name: sale.name || sale.channel || 'Sale', detail: `${sale.date}${knownNumber(sale.amount) ? ` · ${money(sale.amount)}` : ''}` }))} empty={financialReady ? 'No sales recorded this month.' : 'Recorded sales are not available yet.'} action="View sales" onAction={() => go('Sales')} emptyAction={canWrite && financialReady ? { label: 'Record a sale', run: () => open('sale') } : undefined} />}
       </div>}
+      <DashboardPhotoBanner firstName={firstName} today={today} timeZone={ovenTimezone(w.settings[0])} />
       <details className="dashboard-overview">
       <summary>Inventory and financial overview</summary>
       <a className="btn secondary" href="#Inventory/Counts">Set up opening inventory / resume physical count</a>
