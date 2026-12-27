@@ -2,7 +2,17 @@ import { FormErrorNotice } from './form-error-notice'
 import { supportKnowledge } from '@/lib/support-knowledge'
 import { useWorkspaceViewport } from '@/lib/use-workspace-viewport'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowRight, ArrowUpRight, Menu, X } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  CalendarDays,
+  ChartNoAxesCombined,
+  Croissant,
+  Menu,
+  Wheat,
+  X,
+} from 'lucide-react'
 import { getSessionStatus } from '@/lib/session.functions'
 import { useRegistrationPolicy } from '@/lib/registration-policy-client'
 import { ProductTour } from './product-tour'
@@ -140,11 +150,51 @@ export function CreateAccountLink() {
     </a>
   )
 }
+const workflowSteps = [
+  {
+    label: 'Ingredients',
+    description: 'Track what you use.',
+    icon: Wheat,
+    target: 'inventory',
+  },
+  {
+    label: 'Recipes',
+    description: 'See what each recipe costs.',
+    icon: BookOpen,
+    target: 'recipes',
+  },
+  {
+    label: 'Products',
+    description: 'Price with confidence.',
+    icon: Croissant,
+    target: 'costing',
+  },
+  {
+    label: 'Production',
+    description: 'Plan and record your batches.',
+    icon: CalendarDays,
+    target: 'production',
+  },
+  {
+    label: 'Business results',
+    description: 'See how your bakery is doing.',
+    icon: ChartNoAxesCombined,
+    target: 'finances',
+  },
+]
+
 export function HomePage() {
   return (
     <PublicSite>
       <section className="public-hero public-width">
         <div className="hero-copy">
+          <img
+            className="public-hero-logo"
+            src="/brand/cottage-pantry-logo.webp"
+            alt="Cottage Pantry — Inventory & Cost Analysis"
+            width={600}
+            height={503}
+          />
           <p className="public-eyebrow">
             For your kitchen. And the business it’s becoming.
           </p>
@@ -214,25 +264,41 @@ export function HomePage() {
           </div>
         </div>
       </section>
-      <section className="public-workflow">
-        <div className="public-width">
-          <p className="public-eyebrow">One connected workflow</p>
-          <div className="workflow-chain">
-            {[
-              'Ingredients',
-              'Recipes',
-              'Products',
-              'Production',
-              'Business results',
-            ].map((label, i) => (
-              <span key={label}>
-                <small>0{i + 1}</small>
-                {label}
-                {i < 4 && <ArrowRight aria-hidden="true" />}
-              </span>
-            ))}
-          </div>
-          <p>
+      <section className="public-workflow" aria-labelledby="workflow-heading">
+        <WorkspaceBackground />
+        <div className="public-width workflow-content">
+          <h2 id="workflow-heading">One connected workflow</h2>
+          <p className="workflow-intro">
+            From ingredients to informed decisions — all in one place.
+          </p>
+          <ol className="workflow-chain">
+            {workflowSteps.map(
+              ({ label, description, icon: Icon, target }, index) => (
+                <li key={target}>
+                  <a href={`/features#${target}`}>
+                    <span className="workflow-card-top">
+                      <span className="workflow-number" aria-hidden="true">
+                        0{index + 1}
+                      </span>
+                      <span className="workflow-icon">
+                        <Icon size={24} aria-hidden="true" />
+                      </span>
+                    </span>
+                    <strong>{label}</strong>
+                    <span>{description}</span>
+                  </a>
+                  {index < workflowSteps.length - 1 && (
+                    <ArrowRight
+                      className="workflow-arrow"
+                      size={18}
+                      aria-hidden="true"
+                    />
+                  )}
+                </li>
+              ),
+            )}
+          </ol>
+          <p className="workflow-callout">
             Update a cost. See it flow through your recipes and products. Keep
             completed runs and recorded business history intact.
           </p>
