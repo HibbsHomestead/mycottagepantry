@@ -85,7 +85,7 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
       <header className="public-header">
         <a href="/" className="public-brand" aria-label="Cottage Pantry home">
           <img
-            src="/brand/cottage-pantry-logo.webp"
+            src="/brand/cottage-pantry-logo-transparent.webp"
             alt=""
             width="58"
             height="58"
@@ -269,7 +269,7 @@ export function HomePage() {
         <div className="hero-copy">
           <img
             className="public-hero-logo"
-            src="/brand/cottage-pantry-logo.webp"
+            src="/brand/cottage-pantry-logo-transparent.webp"
             alt="Cottage Pantry — Inventory & Cost Analysis"
             width={600}
             height={503}

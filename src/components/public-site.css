@@ -88,7 +88,6 @@
 }
 .public-brand img {
   object-fit: contain;
-  border-radius: var(--radius-panel);
 }
 .public-brand > span {
   font-family: var(--font-heading);
