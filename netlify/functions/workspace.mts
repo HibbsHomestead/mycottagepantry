@@ -2319,8 +2319,8 @@ export default async (req: Request, context: Context) => {
         throw new Error('The business logo changed. Refresh before replacing it.')
       if (isLogo && (form.has('mockup') || form.has('dropboxImport') || requestUrl.searchParams.has('productImage')))
         throw new Error('Upload the logo as a standalone image.')
-      const bytes = isLogo ? await normalizeBusinessLogo(original, file.type) : original,
-        size = imageSize(bytes)
+      let bytes = isLogo ? await normalizeBusinessLogo(original, file.type) : original
+      let size = imageSize(bytes)
       const mime: Record<string, string> = {
         png: 'image/png',
         jpg: 'image/jpeg',
@@ -2343,7 +2343,27 @@ export default async (req: Request, context: Context) => {
       const importedCopy = imported ? await validateDropboxCopy(bytes) : null
       if (!importedCopy && !isLogo)
         await sharp(bytes, { limitInputPixels: 40000000 }).stats()
-      const metadata = await sharp(bytes).metadata()
+      let fileType = mime[size.type]
+      let metadata = await sharp(bytes).metadata()
+      if (
+        form.get('optimizePhoto') === '1' &&
+        !isLogo &&
+        !imported &&
+        !form.has('mockup') &&
+        (metadata.pages ?? 1) === 1
+      ) {
+        const compressed = await sharp(bytes, { limitInputPixels: 40000000 })
+          .rotate()
+          .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 85 })
+          .toBuffer()
+        if (compressed.length < bytes.length) {
+          bytes = new Uint8Array(compressed)
+          size = imageSize(bytes)
+          fileType = 'image/webp'
+          metadata = await sharp(bytes).metadata()
+        }
+      }
       const rotated = [5, 6, 7, 8].includes(metadata.orientation || 0)
       let sourceMetadata
       let importId = ''
@@ -2401,7 +2421,7 @@ export default async (req: Request, context: Context) => {
             ? { sourceMetadata, productId: imported.productId }
             : {}),
           name: isLogo ? `Business logo.${size.type}` : file.name.slice(0, 100),
-          fileType: mime[size.type],
+          fileType,
           widthPx: rotated ? size.height : size.width,
           heightPx: rotated ? size.width : size.height,
           transparentBackground: !!metadata.hasAlpha,

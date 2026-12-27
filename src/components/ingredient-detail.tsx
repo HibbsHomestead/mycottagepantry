@@ -1055,6 +1055,7 @@ export function IngredientDetail({
                         </div>
                         <div className="ingredient-edit-identity-photo">
                           <ItemPhotoField
+                            optimize
                             value={{ ...i, ...draft }}
                             assets={w.graphic_assets || []}
                             disabled={busy}

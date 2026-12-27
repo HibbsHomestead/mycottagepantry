@@ -38,6 +38,7 @@ export type GrocerySources = {
 }
 export type GroceryLine = {
   id: string
+  inventoryItemId?: string
   name: string
   unit: string
   kind:
@@ -264,6 +265,7 @@ export function generateGroceryList(
       const offer = item?.purchaseOffers?.find((entry: Item) => entry.preferred)
       row = {
         id: `line-${rows.size + 1}`,
+        inventoryItemId: item?.id,
         name:
           item?.name ||
           input.name ||
