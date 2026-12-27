@@ -200,7 +200,7 @@ export function WorkspaceDashboard({
           </div>
         </section>
       </DashboardWelcome>
-      <div className={`dashboard-queues${weekOpen ? ' dashboard-has-open-week' : ''}`}>
+      <div className="dashboard-queues">
         <section className="panel dashboard-queue dashboard-make-next" aria-labelledby="dashboard-make-next-title">
           <div className="dashboard-card-intro">
             <span className="dashboard-icon" aria-hidden="true"><CookingPot size={22} /></span>
@@ -218,6 +218,13 @@ export function WorkspaceDashboard({
               : <button type="button" className="text-button dashboard-queue-link" onClick={() => go('Production')}>Open production <ArrowRight size={16} aria-hidden="true" /></button>}
         </section>
         <DashboardQueue title="Low stock" range="Current stock · saved reorder points" rows={lowRows.map((item) => ({ key: item.id, name: item.name, thumbnail: <PantryPhoto item={item} assets={w.graphic_assets} className="table-thumbnail" />, badge: <span className="status amber">Low</span>, detail: `${quantity(item.quantity)} ${unitLabel(item.unit)} on hand · reorder at ${quantity(item.threshold)}` }))} empty={d.unconfigured || d.packagingUnconfigured ? 'No low stock identified. Some items still need reorder points.' : 'No tracked items are at or below their reorder point.'} action="Review stock" className="dashboard-low-stock" showCount onAction={() => go('Pantry', 'Low stock')} />
+        <section className="panel dashboard-queue dashboard-attention" aria-labelledby="dashboard-attention-title">
+          <div className="dashboard-card-intro"><span className="dashboard-icon" aria-hidden="true"><CircleAlert size={22} /></span><div className="dashboard-queue-heading"><h2 id="dashboard-attention-title">Needs attention</h2>
+          {attentionCounts.length ? <ul>{attentionCounts.map(({ type, label }) => <li key={type} className="dashboard-attention-group"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /></span><strong>{label}</strong></li>)}</ul>
+            : <p className="dashboard-ok-line"><span className="status green"><CircleCheck size={12} aria-hidden="true" /> OK</span> No setup issues found in the records checked here.</p>}
+          </div></div>
+          <button type="button" className="text-button dashboard-queue-link" onClick={() => open('notifications')}>Review all <ArrowRight size={16} aria-hidden="true" /></button>
+        </section>
         {weekOpen && <section className="panel dashboard-queue dashboard-week-open" aria-labelledby="dashboard-week-open-title">
           <div className="dashboard-card-intro"><span className="dashboard-icon" aria-hidden="true"><CalendarDays size={22} /></span><div className="dashboard-queue-heading"><h2 id="dashboard-week-open-title">This week is open</h2><p>No events, production or sales scheduled in the next 7 days.</p></div></div>
           <div className="dashboard-week-actions">
@@ -226,16 +233,81 @@ export function WorkspaceDashboard({
           </div>
           {!financialReady && <p className="dashboard-caption">Recorded sales are not available yet.</p>}
         </section>}
-        <section className="panel dashboard-queue dashboard-attention" aria-labelledby="dashboard-attention-title">
-          <div className="dashboard-card-intro"><span className="dashboard-icon" aria-hidden="true"><CircleAlert size={22} /></span><div className="dashboard-queue-heading"><h2 id="dashboard-attention-title">Needs attention</h2>
-          {attentionCounts.length ? <ul>{attentionCounts.map(({ type, label }) => <li key={type} className="dashboard-attention-group"><span className="status amber"><TriangleAlert size={12} aria-hidden="true" /></span><strong>{label}</strong></li>)}</ul>
-            : <p className="dashboard-ok-line"><span className="status green"><CircleCheck size={12} aria-hidden="true" /> OK</span> No setup issues found in the records checked here.</p>}
-          </div></div>
-          <button type="button" className="text-button dashboard-queue-link" onClick={() => open('notifications')}>Review all <ArrowRight size={16} aria-hidden="true" /></button>
-        </section>
 
+        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-finance-title">
+          <h2 id="dashboard-finance-title">This month</h2>
+          <MonthlyFinanceCard
+            month={new Date()}
+            revenue={d.revenue}
+            cogs={d.cogs}
+            costs={d.costs}
+            ready={financialReady}
+            incomplete={d.incomplete}
+            onFinances={() => go('Finances')}
+          />
+          <div className="dashboard-footer-actions">
+            <span>Keep your costs and purchase orders in view.</span>
+            <button
+              className="text-button"
+              onClick={() => go('Products & Pricing')}
+            >
+              Review product pricing <ArrowRight size={16} />
+            </button>
+            <button
+              className="text-button"
+              onClick={() => go('Pantry', 'Purchase orders')}
+            >
+              Purchase orders <ArrowRight size={16} />
+            </button>
+          </div>
+        </section>
+        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-recorded-sales-title">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">MONTH TO DATE</span>
+              <h2 id="dashboard-recorded-sales-title">Recorded sales</h2>
+            </div>
+            <button
+              className="text-button"
+              onClick={() => go('Finances', 'Sales')}
+            >
+              Sales <ArrowRight size={16} />
+            </button>
+          </div>
+          <p className="dashboard-caption">
+            Recorded revenue excluding collected tax, grouped by sale date. Only
+            dates with recorded sales are shown.
+          </p>
+          {d.invalidSales ? (
+            <p className="dashboard-empty">
+              Sales amounts are incomplete. Review the sales records.
+            </p>
+          ) : d.trend.length ? (
+            <div
+              className="dashboard-sales"
+              aria-label="Sales by recorded date"
+            >
+              {d.trend.map(([date, value]) => (
+                <div key={date}>
+                  <span>{date.slice(5)}</span>
+                  <span className="dashboard-category-bar" aria-hidden="true">
+                    <i
+                      style={{ width: `${(Math.max(0, value) / max) * 100}%` }}
+                    />
+                  </span>
+                  <b>{money(value)}</b>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="dashboard-empty">
+              No sales recorded this month. A trend appears when dated sales are
+              available.
+            </p>
+          )}
+        </section>
         <section className="panel dashboard-overview-card" aria-labelledby="dashboard-inventory-title">
-          <h2 id="dashboard-inventory-title">Inventory</h2>
+          <h2 id="dashboard-inventory-title">Inventory value</h2>
           <a className="btn secondary" href="#Inventory/Counts">Set up opening inventory / resume physical count</a>
           <section
             className="dashboard-metrics"
@@ -338,227 +410,155 @@ export function WorkspaceDashboard({
               </div>
             </section>
           )}
-          <section className="dashboard-overview-section">
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">ON YOUR SHELVES</span>
-                <h3>Restock watch</h3>
-              </div>
-              <button
-                className="text-button"
-                onClick={() => go('Pantry', 'Low stock')}
-              >
-                View stock <ArrowRight size={16} />
-              </button>
-            </div>
-            {[...d.low, ...d.packagingLow].slice(0, 5).map((i) => (
-              <button
-                className="dashboard-record"
-                key={i.id}
-                onClick={() => open('ingredient-detail', i)}
-              >
-                <PantryPhoto item={i} assets={w.graphic_assets} className="table-thumbnail" />
-                <span>
-                  <strong>{i.name}</strong>
-                  <small>
-                    {quantity(i.quantity)} {unitLabel(i.unit)} on hand · reorder
-                    point {quantity(i.threshold)}
-                  </small>
-                </span>
-                <span className="status amber">
-                  {i.quantity === 0 ? 'Out of stock' : 'Low stock'}
-                </span>
-              </button>
-            ))}
-            {!d.low.length && !d.packagingLow.length && (
-              <p className="dashboard-empty">
-                {d.unconfigured || d.packagingUnconfigured
-                  ? 'No low stock identified. Complete the missing reorder points to check every item.'
-                  : 'No tracked items are at or below their reorder point.'}
-              </p>
-            )}
-          </section>
-          <section className="dashboard-overview-section">
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">THE NEXT SEVEN DAYS</span>
-                <h3>On the bake list</h3>
-              </div>
-              <button className="text-button" onClick={() => go('Production')}>
-                Planner <ArrowRight size={16} />
-              </button>
-            </div>
-            {d.upcoming.slice(0, 4).map((b) => (
-              <button
-                className="dashboard-record"
-                key={b.id}
-                onClick={() => go('Production', 'Batch planner')}
-              >
-                <span className="dashboard-icon">
-                  <CookingPot size={20} />
-                </span>
-                <span>
-                  <strong>{b.name}</strong>
-                  <small>
-                    {b.date} · {String(b.status).replaceAll('_', ' ')}
-                  </small>
-                </span>
-                <ArrowRight size={16} />
-              </button>
-            ))}
-            {!d.upcoming.length && (
-              <p className="dashboard-empty">
-                No production scheduled in this window. Open the planner to review
-                or plan a batch.
-              </p>
-            )}
-          </section>
-          <section className="dashboard-overview-section">
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">RECORDED STOCK MOVEMENTS</span>
-                <h3>Recent inventory activity</h3>
-              </div>
-              <button
-                className="text-button"
-                onClick={() => go('Pantry', 'Inventory ledger')}
-              >
-                Ledger <ArrowRight size={16} />
-              </button>
-            </div>
-            {d.activity.map((l) => (
-              <div className="dashboard-record" key={l.id}>
-                <span className="dashboard-icon">
-                  <ArrowDownLeft size={20} />
-                </span>
-                <span>
-                  <strong>{l.name}</strong>
-                  <small>
-                    {l.date} · {String(l.type || 'movement').replaceAll('_', ' ')}
-                  </small>
-                </span>
-                <b>
-                  {knownNumber(l.quantity)
-                    ? `${l.quantity > 0 ? '+' : ''}${quantity(l.quantity)} ${unitLabel(l.unit || '')}`
-                    : 'Quantity unavailable'}
-                </b>
-              </div>
-            ))}
-            {!d.activity.length && (
-              <p className="dashboard-empty">
-                No inventory movements recorded yet. Stock receipts and production
-                usage appear here after confirmation.
-              </p>
-            )}
-            {!!d.activity.length && (
-              <p className="dashboard-caption">
-                Newest recorded dates first. Same-day movements may share a date.
-              </p>
-            )}
-          </section>
-          <section className="dashboard-overview-section">
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">CURRENT INVENTORY</span>
-                <h3>What’s in the pantry</h3>
-              </div>
-              <Package size={20} />
-            </div>
-            <p className="dashboard-caption">
-              Tracked item records by saved category. Each record counts once;
-              quantities in different units are kept separate.
-            </p>
-            {d.categories.map(([name, count]) => (
-              <div className="dashboard-category" key={name}>
-                <span>{name}</span>
-                <span className="dashboard-category-bar" aria-hidden="true">
-                  <i
-                    style={{
-                      width: `${(count / Math.max(1, ...d.categories.map(([, n]) => n))) * 100}%`,
-                    }}
-                  />
-                </span>
-                <b>{count}</b>
-              </div>
-            ))}
-            {!d.categories.length && (
-              <p className="dashboard-empty">
-                Add tracked pantry items to see your category breakdown.
-              </p>
-            )}
-          </section>
         </section>
-        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-finance-title">
-          <h2 id="dashboard-finance-title">Finance</h2>
-          <MonthlyFinanceCard
-            month={new Date()}
-            revenue={d.revenue}
-            cogs={d.cogs}
-            costs={d.costs}
-            ready={financialReady}
-            incomplete={d.incomplete}
-            onFinances={() => go('Finances')}
-          />
-          <section className="dashboard-overview-section">
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">MONTH TO DATE</span>
-                <h3>Recorded sales</h3>
-              </div>
-              <button
-                className="text-button"
-                onClick={() => go('Finances', 'Sales')}
-              >
-                Sales <ArrowRight size={16} />
-              </button>
+        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-restock-title">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">ON YOUR SHELVES</span>
+              <h2 id="dashboard-restock-title">Restock watch</h2>
             </div>
-            <p className="dashboard-caption">
-              Recorded revenue excluding collected tax, grouped by sale date. Only
-              dates with recorded sales are shown.
-            </p>
-            {d.invalidSales ? (
-              <p className="dashboard-empty">
-                Sales amounts are incomplete. Review the sales records.
-              </p>
-            ) : d.trend.length ? (
-              <div
-                className="dashboard-sales"
-                aria-label="Sales by recorded date"
-              >
-                {d.trend.map(([date, value]) => (
-                  <div key={date}>
-                    <span>{date.slice(5)}</span>
-                    <span className="dashboard-category-bar" aria-hidden="true">
-                      <i
-                        style={{ width: `${(Math.max(0, value) / max) * 100}%` }}
-                      />
-                    </span>
-                    <b>{money(value)}</b>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="dashboard-empty">
-                No sales recorded this month. A trend appears when dated sales are
-                available.
-              </p>
-            )}
-          </section>
-          <div className="dashboard-footer-actions">
-            <span>Keep your costs and purchase orders in view.</span>
             <button
               className="text-button"
-              onClick={() => go('Products & Pricing')}
+              onClick={() => go('Pantry', 'Low stock')}
             >
-              Review product pricing <ArrowRight size={16} />
-            </button>
-            <button
-              className="text-button"
-              onClick={() => go('Pantry', 'Purchase orders')}
-            >
-              Purchase orders <ArrowRight size={16} />
+              View stock <ArrowRight size={16} />
             </button>
           </div>
+          {[...d.low, ...d.packagingLow].slice(0, 5).map((i) => (
+            <button
+              className="dashboard-record"
+              key={i.id}
+              onClick={() => open('ingredient-detail', i)}
+            >
+              <PantryPhoto item={i} assets={w.graphic_assets} className="table-thumbnail" />
+              <span>
+                <strong>{i.name}</strong>
+                <small>
+                  {quantity(i.quantity)} {unitLabel(i.unit)} on hand · reorder
+                  point {quantity(i.threshold)}
+                </small>
+              </span>
+              <span className="status amber">
+                {i.quantity === 0 ? 'Out of stock' : 'Low stock'}
+              </span>
+            </button>
+          ))}
+          {!d.low.length && !d.packagingLow.length && (
+            <p className="dashboard-empty">
+              {d.unconfigured || d.packagingUnconfigured
+                ? 'No low stock identified. Complete the missing reorder points to check every item.'
+                : 'No tracked items are at or below their reorder point.'}
+            </p>
+          )}
+        </section>
+        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-bake-list-title">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">THE NEXT SEVEN DAYS</span>
+              <h2 id="dashboard-bake-list-title">On the bake list</h2>
+            </div>
+            <button className="text-button" onClick={() => go('Production')}>
+              Planner <ArrowRight size={16} />
+            </button>
+          </div>
+          {d.upcoming.slice(0, 4).map((b) => (
+            <button
+              className="dashboard-record"
+              key={b.id}
+              onClick={() => go('Production', 'Batch planner')}
+            >
+              <span className="dashboard-icon">
+                <CookingPot size={20} />
+              </span>
+              <span>
+                <strong>{b.name}</strong>
+                <small>
+                  {b.date} · {String(b.status).replaceAll('_', ' ')}
+                </small>
+              </span>
+              <ArrowRight size={16} />
+            </button>
+          ))}
+          {!d.upcoming.length && (
+            <p className="dashboard-empty">
+              No production scheduled in this window. Open the planner to review
+              or plan a batch.
+            </p>
+          )}
+        </section>
+        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-inventory-activity-title">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">RECORDED STOCK MOVEMENTS</span>
+              <h2 id="dashboard-inventory-activity-title">Recent inventory activity</h2>
+            </div>
+            <button
+              className="text-button"
+              onClick={() => go('Pantry', 'Inventory ledger')}
+            >
+              Ledger <ArrowRight size={16} />
+            </button>
+          </div>
+          {d.activity.map((l) => (
+            <div className="dashboard-record" key={l.id}>
+              <span className="dashboard-icon">
+                <ArrowDownLeft size={20} />
+              </span>
+              <span>
+                <strong>{l.name}</strong>
+                <small>
+                  {l.date} · {String(l.type || 'movement').replaceAll('_', ' ')}
+                </small>
+              </span>
+              <b>
+                {knownNumber(l.quantity)
+                  ? `${l.quantity > 0 ? '+' : ''}${quantity(l.quantity)} ${unitLabel(l.unit || '')}`
+                  : 'Quantity unavailable'}
+              </b>
+            </div>
+          ))}
+          {!d.activity.length && (
+            <p className="dashboard-empty">
+              No inventory movements recorded yet. Stock receipts and production
+              usage appear here after confirmation.
+            </p>
+          )}
+          {!!d.activity.length && (
+            <p className="dashboard-caption">
+              Newest recorded dates first. Same-day movements may share a date.
+            </p>
+          )}
+        </section>
+        <section className="panel dashboard-overview-card" aria-labelledby="dashboard-pantry-title">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">CURRENT INVENTORY</span>
+              <h2 id="dashboard-pantry-title">What’s in the pantry</h2>
+            </div>
+            <Package size={20} />
+          </div>
+          <p className="dashboard-caption">
+            Tracked item records by saved category. Each record counts once;
+            quantities in different units are kept separate.
+          </p>
+          {d.categories.map(([name, count]) => (
+            <div className="dashboard-category" key={name}>
+              <span>{name}</span>
+              <span className="dashboard-category-bar" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${(count / Math.max(1, ...d.categories.map(([, n]) => n))) * 100}%`,
+                  }}
+                />
+              </span>
+              <b>{count}</b>
+            </div>
+          ))}
+          {!d.categories.length && (
+            <p className="dashboard-empty">
+              Add tracked pantry items to see your category breakdown.
+            </p>
+          )}
         </section>
       </div>
       {(!weekOpen || upcoming.length > 0 || recent.length > 0) && <div className="dashboard-schedule">
