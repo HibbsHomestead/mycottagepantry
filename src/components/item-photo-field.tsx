@@ -20,6 +20,7 @@ export function ItemPhotoField({
   className = 'add-item-photo',
   previewClassName = 'add-item-photo-preview',
   collection,
+  optimize = false,
 }: {
   value: Item
   assets: Item[]
@@ -36,6 +37,7 @@ export function ItemPhotoField({
   className?: string
   previewClassName?: string
   collection?: string
+  optimize?: boolean
 }) {
   const errorId = useId()
   const [uploading, setUploading] = useState(false)
@@ -69,6 +71,7 @@ export function ItemPhotoField({
       const body = new FormData()
       body.set('file', file)
       body.set('category', 'product photo')
+      if (optimize) body.set('optimizePhoto', '1')
       if (collection) body.set('collection', collection)
       const response = await fetch('/api/workspace?upload=1', {
         method: 'POST',

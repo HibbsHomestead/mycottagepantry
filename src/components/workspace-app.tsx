@@ -1978,30 +1978,27 @@ export function WorkspaceApp() {
               <button onClick={load}>Retry connection</button>
             </div>
           )}
-          <div className="page-heading">
-            <div>
-              {route.section === 'Purchasing' && (
-                <span className="eyebrow">COTTAGE PANTRY</span>
-              )}
-              <h1>
-                {page === 'Events'
-                  ? 'Events & Pickup Days'
-                  : page === 'Dashboard'
-                    ? 'Dashboard'
+          {page !== 'Dashboard' && (
+            <div className="page-heading">
+              <div>
+                {route.section === 'Purchasing' && (
+                  <span className="eyebrow">COTTAGE PANTRY</span>
+                )}
+                <h1>
+                  {page === 'Events'
+                    ? 'Events & Pickup Days'
                     : page === 'Finances' && sub === 'Tax center'
                       ? 'Tax Center'
                       : page === 'Products & Pricing' && sub === 'Categories'
                         ? 'Product Categories'
                         : route.section}
-              </h1>
-              <p>
-                {route.section === 'Baking Converter'
-                  ? 'Quickly convert baking ingredients, measurements, oven temperatures, and yeast.'
-                  : route.section === 'Purchasing'
-                  ? 'Review receipts, record purchases, and track incoming stock.'
-                  : page === 'Dashboard'
-                    ? `${business.name} · ${new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${ovenToday(business)}T12:00:00Z`))}`
-                    : page === 'Resale'
+                </h1>
+                <p>
+                  {route.section === 'Baking Converter'
+                    ? 'Quickly convert baking ingredients, measurements, oven temperatures, and yeast.'
+                    : route.section === 'Purchasing'
+                      ? 'Review receipts, record purchases, and track incoming stock.'
+                      : page === 'Resale'
                       ? 'Manage purchased merchandise, receiving, and recorded stock.'
                     : page === 'Handmade'
                       ? 'Purchase materials, cost your bills of materials, and track finished work.'
@@ -2026,9 +2023,10 @@ export function WorkspaceApp() {
                                       : page === 'Reports'
                                         ? 'Turn your business records into useful answers.'
                                         : 'Create labels with your branding and the product details you can verify.'}
-              </p>
+                </p>
+              </div>
             </div>
-          </div>
+          )}
           {page === 'Events' && (
             <WorkspaceTabs label="Events sections" value={sub === 'Booth Layouts' ? 'Booth Layouts' : 'Calendar'}
               tabs={['Calendar', 'Booth Layouts'].map((value) => ({ value, label: value }))}
@@ -2172,6 +2170,7 @@ export function WorkspaceApp() {
                   financialReady={ready}
                   canWrite={['Owner', 'Manager'].includes(role)}
                   today={ovenToday(business)}
+                  businessName={business.name}
                   firstName={demo || role === 'Owner' ? business.owner?.trim().split(/\s+/)[0] : undefined}
                   onNewEvent={() => openDashboardCreate('dashboard-event')}
                   go={go}

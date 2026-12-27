@@ -46,6 +46,7 @@ import {
   mergeGroceryMarks,
   readGroceryOutbox,
 } from '../lib/grocery-sync'
+import { PantryPhoto } from './pantry-photo'
 import './grocery-prep-list.css'
 import { checkpointMessage, useEditorCheckpoint } from '@/lib/editor-checkpoint'
 import { withWorkspaceIdentity } from '@/lib/identity-session'
@@ -381,11 +382,13 @@ function SourcesEditor({
 function ShoppingRow({
   line,
   list,
+  thumbnail,
   toggle,
   edit,
 }: {
   line: GroceryLine
   list: GroceryList
+  thumbnail?: ReactNode
   toggle: () => void
   edit: () => void
 }) {
@@ -394,11 +397,14 @@ function ShoppingRow({
   const detailId = `grocery-detail-${encodeURIComponent(line.id)}`
   const readOnly = referenceOnly(line)
   const content = (
-    <span className="grocery-row-text">
-      <strong>{line.name}</strong>
-      <span>
-        {groceryAmount(line, list.overrides)}
-        {line.manual && ' · Manual'}
+    <span className="grocery-row-item">
+      {thumbnail}
+      <span className="grocery-row-text">
+        <strong>{line.name}</strong>
+        <span>
+          {groceryAmount(line, list.overrides)}
+          {line.manual && ' · Manual'}
+        </span>
       </span>
     </span>
   )
@@ -536,6 +542,7 @@ export function GroceryPrepList({
   ready: boolean
   role: string
 }) {
+  const inventoryItems = new Map(state.ingredients.map((item) => [item.id, item]))
   const allowed =
     ready && ['Owner', 'Manager', 'Production Staff'].includes(role)
   const [list, setList] = useState<GroceryList>()
@@ -1283,6 +1290,13 @@ export function GroceryPrepList({
                             key={line.id}
                             line={line}
                             list={display}
+                            thumbnail={['Ingredients', 'Packaging', 'Supplies'].includes(line.kind) && (
+                              <PantryPhoto
+                                item={inventoryItems.get(line.inventoryItemId || '') || line}
+                                assets={state.graphic_assets}
+                                className="table-thumbnail"
+                              />
+                            )}
                             toggle={() => markRows([line])}
                             edit={() => {
                               setError('')
