@@ -253,7 +253,7 @@ export function LoginPage() {
       </OvenLoading>
     )
   return (
-    <PublicSite>
+    <PublicSite marketing>
       <section className="public-auth">
         <p className="public-eyebrow">Your business, in good order</p>
         <h1>{recovery ? 'Reset your password' : 'Welcome back.'}</h1>

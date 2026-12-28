@@ -1,3 +1,4 @@
+import { PublicPhotoHero } from './public-photo-hero'
 import { Fragment } from 'react'
 import { useStripePurchaseAvailability } from '@/lib/stripe-availability'
 import { usePricingBilling } from '@/lib/billing-client'
@@ -11,7 +12,7 @@ import {
 } from '@/lib/plan-presentation'
 import { signupPlanHref } from '@/lib/signup-plan'
 
-export function PricingComparison() {
+export function PricingComparison({ photo = false }: { photo?: boolean }) {
   const availability = useStripePurchaseAvailability()
   const owner = usePricingBilling()
   const business = owner.data
@@ -30,18 +31,24 @@ export function PricingComparison() {
         ? 'A subscription change is pending. Open Billing & Subscription to review or cancel it before choosing another plan.'
         : '')
     : business?.checkoutBlockedReason
-  return (
+  const heading = (
+    <>
+      <p className="public-eyebrow">Plans &amp; pricing</p>
+      <h1 id="plan-comparison-title">Find your place in the pantry.</h1>
+    </>
+  )
+  const intro = 'Choose a plan for your food, handmade, or homestead business.'
+  const comparison = (
     <section
       className="public-width plan-comparison"
       aria-labelledby="plan-comparison-title"
     >
-      <div className="plan-comparison-heading">
-        <div>
-          <p className="public-eyebrow">Plans &amp; pricing</p>
-          <h1 id="plan-comparison-title">Find your place in the pantry.</h1>
+      {!photo && (
+        <div className="plan-comparison-heading">
+          <div>{heading}</div>
+          <p>{intro}</p>
         </div>
-        <p>Choose a plan for your food, handmade, or homestead business.</p>
-      </div>
+      )}
       <p>USD, per business · billed monthly</p>
       {business && <p>Billing for {business.workspace.name}.</p>}
       {!business?.hasSubscription &&
@@ -292,5 +299,16 @@ export function PricingComparison() {
         No proposed record limits are activated by choosing a plan.
       </p>
     </section>
+  )
+  return photo ? (
+    <>
+      <PublicPhotoHero>
+        {heading}
+        <p className="public-lead">{intro}</p>
+      </PublicPhotoHero>
+      {comparison}
+    </>
+  ) : (
+    comparison
   )
 }
