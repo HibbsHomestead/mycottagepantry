@@ -1,3 +1,4 @@
+import { PublicPhotoHero } from './public-photo-hero'
 import { FormErrorNotice } from './form-error-notice'
 import { supportKnowledge } from '@/lib/support-knowledge'
 import { useWorkspaceViewport } from '@/lib/use-workspace-viewport'
@@ -28,7 +29,19 @@ import {
 import type { CSSProperties } from 'react'
 import './public-site.css'
 
-export function PublicSite({ children, home = false }: { children: ReactNode; home?: boolean }) {
+export function PublicSite({
+  children,
+  home = false,
+  marketing = home,
+  photo = home,
+  passive = false,
+}: {
+  children: ReactNode
+  home?: boolean
+  marketing?: boolean
+  photo?: boolean
+  passive?: boolean
+}) {
   useWorkspaceViewport()
   useEffect(() => {
     applyAppearance(defaultAppearance)
@@ -36,7 +49,13 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
   const policies = useRegistrationPolicy()
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const [open, setOpen] = useState(false)
+  const [path, setPath] = useState('')
+  useEffect(
+    () => setPath(window.location.pathname.replace(/\/$/, '') || '/'),
+    [],
+  )
   useEffect(() => {
+    if (passive) return
     let active = true
     // Old Identity emails may return to the homepage. Keep tokens in the fragment only.
     const parameters = new URLSearchParams(window.location.hash.slice(1))
@@ -72,18 +91,27 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
     return () => {
       active = false
     }
-  }, [])
+  }, [passive])
   return (
     <div
-      className={home ? 'public-site public-home' : 'public-site'}
+      className={
+        marketing
+          ? `public-site public-marketing${home ? ' public-home' : ''}${photo ? ' public-photo-page' : ''}`
+          : 'public-site'
+      }
       style={appearanceVariables(defaultAppearance) as CSSProperties}
     >
-      {!home && <WorkspaceBackground />}
+      {!home && !marketing && <WorkspaceBackground />}
       <a className="public-skip" href="#main">
         Skip to content
       </a>
       <header className="public-header">
-        <a href="/" className="public-brand" aria-label="Cottage Pantry home">
+        <a
+          href="/"
+          aria-current={marketing && path === '/' ? 'page' : undefined}
+          className="public-brand"
+          aria-label="Cottage Pantry home"
+        >
           <img
             src="/brand/cottage-pantry-logo-transparent.webp"
             alt=""
@@ -95,21 +123,52 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
           </span>
         </a>
         <button
+          type="button"
           className="public-menu"
           aria-label={open ? 'Close navigation' : 'Open navigation'}
           aria-expanded={open}
+          aria-controls="public-navigation"
           onClick={() => setOpen(!open)}
         >
           {open ? <X /> : <Menu />}
         </button>
-        <nav className={open ? 'open' : ''} aria-label="Main navigation">
-          <a href="/features">Features</a>
-          <a href="/pricing">View Plans</a>
-          <a href="/help">Help & contact</a>
-          <a className="public-login" href={signedIn ? '/oven' : '/login'}>
+        <nav
+          id="public-navigation"
+          className={open ? 'open' : ''}
+          aria-label="Main navigation"
+        >
+          <a
+            href="/features"
+            aria-current={
+              marketing && path === '/features' ? 'page' : undefined
+            }
+          >
+            Features
+          </a>
+          <a
+            href="/pricing"
+            aria-current={marketing && path === '/pricing' ? 'page' : undefined}
+          >
+            View Plans
+          </a>
+          <a
+            href="/help"
+            aria-current={marketing && path === '/help' ? 'page' : undefined}
+          >
+            Help & contact
+          </a>
+          <a
+            className="public-login"
+            href={signedIn ? '/oven' : '/login'}
+            aria-current={marketing && path === '/login' ? 'page' : undefined}
+          >
             {signedIn ? 'Open oven' : 'Log in'} <ArrowUpRight size={16} />
           </a>
-          <a className="public-button small" href="/signup">
+          <a
+            className="public-button small"
+            href="/signup"
+            aria-current={marketing && path === '/signup' ? 'page' : undefined}
+          >
             Get Started
           </a>
         </nav>
@@ -118,6 +177,14 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
       <footer className="public-footer">
         <div>
           <a className="footer-wordmark" href="/">
+            {marketing && (
+              <img
+                src="/brand/cottage-pantry-logo-transparent.webp"
+                alt=""
+                width="44"
+                height="38"
+              />
+            )}
             Cottage Pantry
           </a>
           <p>
@@ -127,13 +194,44 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
           </p>
         </div>
         <nav aria-label="Footer">
-          <a href="/features">Features</a>
-          <a href="/pricing">View Plans</a>
-          <a href="/help">Help & contact</a>
+          <a
+            href="/features"
+            aria-current={
+              marketing && path === '/features' ? 'page' : undefined
+            }
+          >
+            Features
+          </a>
+          <a
+            href="/pricing"
+            aria-current={marketing && path === '/pricing' ? 'page' : undefined}
+          >
+            View Plans
+          </a>
+          <a
+            href="/help"
+            aria-current={marketing && path === '/help' ? 'page' : undefined}
+          >
+            Help & contact
+          </a>
           {!policies.loading && !policies.error && policies.policy && (
             <>
-              <a href="/privacy">Privacy</a>
-              <a href="/terms">Terms</a>
+              <a
+                href="/privacy"
+                aria-current={
+                  marketing && path === '/privacy' ? 'page' : undefined
+                }
+              >
+                Privacy
+              </a>
+              <a
+                href="/terms"
+                aria-current={
+                  marketing && path === '/terms' ? 'page' : undefined
+                }
+              >
+                Terms
+              </a>
             </>
           )}
         </nav>
@@ -141,6 +239,9 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
           Monthly plans in USD. <a href="/pricing">View Plans</a> for verified
           purchase availability and current feature status.
         </p>
+        {marketing && (
+          <p className="public-fine public-copyright">© Cottage Pantry</p>
+        )}
       </footer>
     </div>
   )
@@ -186,11 +287,31 @@ const workflowSteps = [
 ]
 
 const demoSlides = [
-  { image: 'home-products', label: 'Products', description: 'Product photos, prices and stock' },
-  { image: 'pantry', label: 'Ingredients', description: 'Ingredient inventory and purchase information' },
-  { image: 'recipes', label: 'Recipes', description: 'Recipe records in the demo oven' },
-  { image: 'production', label: 'Production', description: 'Production runs in the demo oven' },
-  { image: 'finances', label: 'Business results', description: 'The Finance Tax Center in the demo oven' },
+  {
+    image: 'home-products',
+    label: 'Products',
+    description: 'Product photos, prices and stock',
+  },
+  {
+    image: 'pantry',
+    label: 'Ingredients',
+    description: 'Ingredient inventory and purchase information',
+  },
+  {
+    image: 'recipes',
+    label: 'Recipes',
+    description: 'Recipe records in the demo oven',
+  },
+  {
+    image: 'production',
+    label: 'Production',
+    description: 'Production runs in the demo oven',
+  },
+  {
+    image: 'finances',
+    label: 'Business results',
+    description: 'The Finance Tax Center in the demo oven',
+  },
 ]
 
 function HomeReel() {
@@ -198,6 +319,7 @@ function HomeReel() {
   const [playing, setPlaying] = useState(false)
 
   useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const syncMotion = () => setPlaying(!motion.matches)
     syncMotion()
@@ -215,7 +337,10 @@ function HomeReel() {
 
   const slide = demoSlides[index]
   return (
-    <figure className="home-reel" aria-label="Cottage Pantry demo oven screenshots">
+    <figure
+      className="home-reel"
+      aria-label="Cottage Pantry demo oven screenshots"
+    >
       <div className="hero-screen">
         <div className="browser-chrome" aria-hidden="true">
           <i />
@@ -228,7 +353,7 @@ function HomeReel() {
           alt={slide.description}
           width={1440}
           height={960}
-          loading={index === 0 ? "eager" : "lazy"}
+          loading={index === 0 ? 'eager' : 'lazy'}
           decoding="async"
         />
       </div>
@@ -262,82 +387,63 @@ function HomeReel() {
   )
 }
 
-const marqueeText = 'Know Your Costs · Organize Your Kitchen · Build Your Business · Made for Cottage Bakers'
-
-function HomeMarquee() {
-  const [paused, setPaused] = useState(false)
-
-  return (
-    <div className="home-marquee">
-      <div className="home-marquee-window">
-        <div className="home-marquee-track" data-paused={paused}>
-          <span>{marqueeText}</span>
-          <span aria-hidden="true">{marqueeText}</span>
-        </div>
-      </div>
-      <button type="button" onClick={() => setPaused(!paused)}>
-        {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
-        {paused ? 'Resume motion' : 'Pause motion'}
-      </button>
-    </div>
-  )
-}
-
 export function HomePage() {
   return (
     <PublicSite home>
-      <section className="home-hero-backdrop" aria-labelledby="home-heading">
-        <div className="public-hero public-width">
-          <div className="hero-copy">
-            <p className="public-eyebrow">
-              For your kitchen. And the business it’s becoming.
-            </p>
-            <h1 id="home-heading">
-              Know your costs.
-              <br />
-              Organize your kitchen.
-              <br />
-              <em>Build your business.</em>
-            </h1>
-            <p className="public-lead">
-              Your recipes are personal. Your numbers shouldn’t be a guessing
-              game. Bring ingredients, costing, production, and business records
-              together in one thoughtful oven.
-            </p>
-            <div className="public-actions">
-              <CreateAccountLink />
-              <a className="public-button home-plans" href="/pricing">
-                View Plans
-              </a>
-              <a className="public-text-link" href="/features">
-                Take a look inside
-              </a>
-            </div>
-            <p className="public-fine">
-              Compare the approved monthly prices and current plan availability.
-              Paid access starts after verified billing.
-            </p>
+      <PublicPhotoHero home>
+        <div className="hero-copy">
+          <p className="public-eyebrow">
+            For your kitchen. And the business it’s becoming.
+          </p>
+          <h1 id="home-heading">
+            Know your costs.
+            <br />
+            Organize your kitchen.
+            <br />
+            <em>Build your business.</em>
+          </h1>
+          <p className="public-lead">
+            Your recipes are personal. Your numbers shouldn’t be a guessing
+            game. Bring ingredients, costing, production, and business records
+            together in one thoughtful oven.
+          </p>
+          <div className="public-actions">
+            <CreateAccountLink />
+            <a className="public-button home-plans" href="/pricing">
+              View Plans
+            </a>
+            <a className="public-text-link" href="/features">
+              Take a look inside
+            </a>
           </div>
-          <div className="hero-product">
-            <div className="hero-product-heading">
-              <span>
-                The kitchen notebook,
-                <br />
-                <em>with the numbers connected.</em>
-              </span>
-            </div>
-            <HomeReel />
-            <div className="hero-note">
-              From a bag of flour to a better-informed price.
-            </div>
-            <div className="home-badge">
-              <img src="/brand/cottage-pantry-logo-transparent.webp" alt="" width={600} height={503} />
-              <span>Made for home bakers</span>
-            </div>
+          <p className="public-fine">
+            Compare the approved monthly prices and current plan availability.
+            Paid access starts after verified billing.
+          </p>
+        </div>
+        <div className="hero-product">
+          <div className="hero-product-heading">
+            <span>
+              The kitchen notebook,
+              <br />
+              <em>with the numbers connected.</em>
+            </span>
+          </div>
+          <HomeReel />
+          <div className="hero-note">
+            From a bag of flour to a better-informed price.
+          </div>
+          <div className="home-badge">
+            <img
+              src="/brand/cottage-pantry-logo-transparent.webp"
+              alt=""
+              width={600}
+              height={503}
+            />
+            <span>Made for home bakers</span>
           </div>
         </div>
-      </section>
-      <HomeMarquee />
+      </PublicPhotoHero>
       <section className="public-workflow" aria-labelledby="workflow-heading">
         <WorkspaceBackground />
         <div className="public-width workflow-content">
@@ -450,15 +556,15 @@ export function HomePage() {
 }
 export function FeaturesPage() {
   return (
-    <PublicSite>
+    <PublicSite marketing photo>
       <ProductTour />
     </PublicSite>
   )
 }
 export function PricingPage() {
   return (
-    <PublicSite>
-      <PlanComparison />
+    <PublicSite marketing photo>
+      <PricingComparison photo />
     </PublicSite>
   )
 }
@@ -470,8 +576,8 @@ export function PlanComparison() {
 export function HelpPage() {
   const [helpSearch, setHelpSearch] = useState('')
   return (
-    <PublicSite>
-      <section className="public-width public-page-intro">
+    <PublicSite marketing photo>
+      <PublicPhotoHero>
         <p className="public-eyebrow">Help & contact</p>
         <h1>
           A little help
@@ -481,7 +587,7 @@ export function HelpPage() {
         <p className="public-lead">
           Start with the workflow, keep the source, and review before saving.
         </p>
-      </section>
+      </PublicPhotoHero>
       <section className="public-width help-layout">
         <div>
           <label className="support-field">
@@ -586,7 +692,7 @@ export function LegalPage({ kind }: { kind: 'Privacy' | 'Terms' }) {
   const { policy, loading, error, retry } = useRegistrationPolicy()
   if (loading || error)
     return (
-      <PublicSite>
+      <PublicSite marketing>
         <section className="public-width public-page-intro narrow">
           <h1>{kind}</h1>
           {loading ? (
@@ -604,7 +710,7 @@ export function LegalPage({ kind }: { kind: 'Privacy' | 'Terms' }) {
     )
   if (policy)
     return (
-      <PublicSite>
+      <PublicSite marketing>
         <section className="public-width public-page-intro narrow">
           <h1>{kind}</h1>
           <p>Revision {policy.revision}</p>
@@ -615,7 +721,7 @@ export function LegalPage({ kind }: { kind: 'Privacy' | 'Terms' }) {
       </PublicSite>
     )
   return (
-    <PublicSite>
+    <PublicSite marketing>
       <section className="public-width public-page-intro narrow">
         <p className="public-eyebrow">No published document</p>
         <h1>{kind}</h1>

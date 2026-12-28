@@ -1,3 +1,5 @@
+import { WorkspaceBackground } from './workspace-background'
+import { PublicPhotoHero } from './public-photo-hero'
 import { useRef } from 'react'
 import { BackToTop } from './back-to-top'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -258,7 +260,7 @@ const questions = [
 export function ProductTour() {
   return (
     <>
-      <section className="public-width public-page-intro tour-intro">
+      <PublicPhotoHero>
         <p className="public-eyebrow">A look inside Cottage Pantry</p>
         <h1>
           Your recipes. Your pantry. Your business.
@@ -281,7 +283,7 @@ export function ProductTour() {
         <p className="public-fine">
           All sample business information below is demonstration data.
         </p>
-      </section>
+      </PublicPhotoHero>
       <nav
         className="tour-navigation public-width"
         aria-label="Product tour sections"
@@ -333,7 +335,8 @@ export function ProductTour() {
           </section>
         ))}
       </div>
-      <section className="tour-connected">
+      <section className="tour-connected public-workflow">
+        <WorkspaceBackground />
         <div className="public-width">
           <p className="public-eyebrow">One recipe. Connected records.</p>
           <h2>Follow one loaf from pantry to product.</h2>

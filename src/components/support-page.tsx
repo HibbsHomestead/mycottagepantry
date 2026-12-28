@@ -64,7 +64,7 @@ function SupportFrame({
   staff: boolean
   children: ReactNode
 }) {
-  return staff ? children : <PublicSite>{children}</PublicSite>
+  return staff ? children : <PublicSite marketing>{children}</PublicSite>
 }
 export function SupportPage({ staff = false }: { staff?: boolean }) {
   const [access, setAccess] = useState<{

@@ -52,7 +52,7 @@ function VerificationContent({
   actions?: import('react').ReactNode
 }) {
   return (
-    <PublicSite>
+    <PublicSite marketing>
       <section className="registration-shell">
         <div className="registration-paper">
           <p className="public-eyebrow">Your account, kept safe</p>

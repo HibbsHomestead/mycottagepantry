@@ -82,7 +82,7 @@ export function SignupPage() {
   )
     return <AccountAccessStatus {...account} />
   return (
-    <PublicSite>
+    <PublicSite marketing>
       <section className="registration-shell" aria-labelledby="signup-title">
         <ol className="registration-steps" aria-label="Registration steps">
           {signupSteps.map((step, index) => (

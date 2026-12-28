@@ -1754,11 +1754,11 @@
   height: 100%;
   padding: clamp(0.65rem, 1.4vw, 1.3rem);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--public-card-radius);
   background: var(--card);
   color: inherit;
   text-decoration: none;
-  box-shadow: 0 5px 14px color-mix(in srgb, var(--primary) 9%, transparent);
+  box-shadow: var(--public-card-shadow);
   transition:
     transform 180ms ease,
     box-shadow 180ms ease;
@@ -1899,18 +1899,23 @@
   }
 }
 
-body .public-site.public-home {
-  --public-width: 96rem;
+body .public-site.public-marketing {
+  --public-card-radius: 16px;
+  --public-card-shadow: 0 5px 14px color-mix(in srgb, var(--primary) 9%, transparent);
   --public-section-space: clamp(3.5rem, 4vw, 4.5rem);
   --font-heading: var(--font-body);
   background: #faf8f5;
 }
 
-.public-home {
+.public-marketing {
   position: relative;
 }
 
-.public-home .public-header {
+body .public-site.public-home {
+  --public-width: 96rem;
+}
+
+.public-marketing .public-header {
   position: absolute;
   inset: 18px 0 auto;
   z-index: 5;
@@ -1925,35 +1930,35 @@ body .public-site.public-home {
 }
 
 @media (min-width: 781px) {
-  .public-home .public-header nav {
+  .public-marketing .public-header nav {
     flex: 1;
     flex-wrap: nowrap;
   }
 
-  .public-home .public-header nav > :first-child,
-  .public-home .public-login {
+  .public-marketing .public-header nav > :first-child,
+  .public-marketing .public-login {
     margin-left: auto;
   }
 }
 
-.public-home .public-brand img {
+.public-marketing .public-brand img {
   width: 52px;
   height: 44px;
 }
 
-.public-home .public-brand > span {
+.public-marketing .public-brand > span {
   font-size: 1.125rem;
   font-weight: 700;
 }
 
-.public-home .public-brand small {
+.public-marketing .public-brand small {
   margin-top: 2px;
   font-size: 0.75rem;
   letter-spacing: 0;
   text-transform: none;
 }
 
-.public-home :is(.public-header, .public-actions) .public-button {
+.public-marketing :is(.public-header, .public-actions) .public-button {
   border-radius: 999px;
   padding: 8px 16px;
 }
@@ -1969,57 +1974,57 @@ body .public-site.public-home {
   padding-right: calc(var(--public-gutter) + 22px);
 }
 
-.public-home .hero-copy h1 {
+.public-photo-page .hero-copy h1 {
   color: white;
   font-size: clamp(2.1rem, 3.65vw, 4.25rem);
   font-weight: 800;
   margin-block: 12px 16px;
 }
 
-.public-home .hero-copy h1 em {
+.public-photo-page .hero-copy h1 em {
   color: #e3c9ff;
   font-style: normal;
 }
 
-.public-home .hero-copy :is(.public-lead, .public-fine, .public-eyebrow) {
+.public-photo-page .hero-copy :is(.public-lead, .public-fine, .public-eyebrow) {
   color: #fff8f0;
 }
 
-.public-home .hero-copy .public-text-link {
+.public-photo-page .hero-copy .public-text-link {
   color: #fff8f0 !important;
 }
 
-.public-home .hero-copy .public-eyebrow {
+.public-photo-page .hero-copy .public-eyebrow {
   display: flex;
   align-items: center;
   gap: 12px;
   text-transform: uppercase;
 }
 
-.public-home .public-eyebrow::before {
+.public-photo-page .hero-copy .public-eyebrow::before {
   content: "";
   flex: 0 0 26px;
   border-top: 1px solid #e3c9ff;
 }
 
-.public-home .hero-copy .public-button {
+.public-photo-page .hero-copy .public-button {
   background: #fffaf5;
   border-color: #fffaf5;
   color: #382449 !important;
 }
 
-.public-home .hero-copy .home-plans {
+.public-photo-page .hero-copy .home-plans {
   background: transparent;
   color: white !important;
 }
 
-.public-home .hero-copy .public-button:is(:hover, :focus-visible) {
+.public-photo-page .hero-copy .public-button:is(:hover, :focus-visible) {
   background: #e3c9ff;
   border-color: #e3c9ff;
   color: #382449 !important;
 }
 
-.public-home .hero-copy :is(a, button):focus-visible {
+.public-photo-page .hero-copy :is(a, button):focus-visible {
   outline-color: #e3c9ff;
 }
 
@@ -2140,13 +2145,13 @@ body .public-site.public-home {
 }
 
 @media (max-width: 900px) {
-  .public-home .public-brand small {
+  .public-marketing .public-brand small {
     max-width: 13ch;
   }
 }
 
 @media (max-width: 780px) {
-  .public-home .public-header nav {
+  .public-marketing .public-header nav {
     margin-top: 8px;
     border-radius: 20px;
     background: #fffaf4;
@@ -2171,12 +2176,12 @@ body .public-site.public-home {
   }
 }
 
-.public-home .hero-copy p {
+.public-photo-page .hero-copy p {
   line-height: 1.5;
   margin-bottom: 12px;
 }
 
-.public-home .hero-copy .public-fine {
+.public-photo-page .hero-copy .public-fine {
   margin: 0;
 }
 
@@ -2273,5 +2278,101 @@ body .public-site.public-home {
   .public-workflow .inventory-sprig-bottom {
     width: 56px;
     height: 126px;
+  }
+}
+
+.public-marketing:not(.public-photo-page) > main {
+  padding-top: 86px;
+  display: flow-root;
+}
+
+.public-marketing :is(.public-header, .public-footer) a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  text-decoration-thickness: 2px;
+}
+
+.public-marketing .footer-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.public-marketing .footer-wordmark img {
+  object-fit: contain;
+}
+
+.public-marketing .public-copyright {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.public-compact-hero {
+  background-image: linear-gradient(90deg, #271c24fa, #302126e8 58%, #302126bd),
+    url('/assets/dashboard/bread.webp');
+}
+
+.public-compact-hero .public-hero {
+  display: block;
+  padding-top: clamp(7rem, 10vw, 9rem);
+  padding-bottom: clamp(2rem, 4vw, 4rem);
+}
+
+.public-compact-hero .hero-copy {
+  max-width: 46rem;
+}
+
+.public-compact-hero .hero-copy h1 {
+  font-size: clamp(2rem, 4vw, 3.6rem);
+}
+
+.public-marketing :is(.tour-section, .tour-screen, .plan-card, .contact-paper, .help-layout details, .public-auth) {
+  border: 1px solid var(--border);
+  border-radius: var(--public-card-radius);
+  background: var(--card);
+  box-shadow: var(--public-card-shadow);
+}
+
+.public-marketing .tour-section {
+  padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+.public-marketing .plan-card {
+  border-top: 4px solid var(--tier-accent);
+}
+
+.public-marketing .plan-card-current {
+  outline: 2px solid var(--primary);
+}
+
+.public-marketing .public-menu {
+  border-radius: 999px;
+}
+
+.public-marketing :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+.public-marketing .home-marquee button:focus-visible {
+  outline-color: white;
+}
+
+.public-error {
+  max-width: 45rem;
+  padding-block: 3rem;
+}
+
+@media (max-width: 780px) {
+  .public-compact-hero {
+    background-image: linear-gradient(155deg, #271c24fa, #302126df),
+      url('/assets/dashboard/bread.webp');
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-marketing .workflow-chain a {
+    transition: none;
+    transform: none;
   }
 }
