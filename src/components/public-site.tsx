@@ -228,7 +228,7 @@ function HomeReel() {
           alt={slide.description}
           width={1440}
           height={960}
-          loading="lazy"
+          loading={index === 0 ? "eager" : "lazy"}
           decoding="async"
         />
       </div>
@@ -262,61 +262,82 @@ function HomeReel() {
   )
 }
 
+const marqueeText = 'Know Your Costs · Organize Your Kitchen · Build Your Business · Made for Cottage Bakers'
+
+function HomeMarquee() {
+  const [paused, setPaused] = useState(false)
+
+  return (
+    <div className="home-marquee">
+      <div className="home-marquee-window">
+        <div className="home-marquee-track" data-paused={paused}>
+          <span>{marqueeText}</span>
+          <span aria-hidden="true">{marqueeText}</span>
+        </div>
+      </div>
+      <button type="button" onClick={() => setPaused(!paused)}>
+        {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
+        {paused ? 'Resume motion' : 'Pause motion'}
+      </button>
+    </div>
+  )
+}
+
 export function HomePage() {
   return (
     <PublicSite home>
-      <section className="public-hero public-width">
-        <div className="hero-copy">
-          <img
-            className="public-hero-logo"
-            src="/brand/cottage-pantry-logo-transparent.webp"
-            alt="Cottage Pantry — Inventory & Cost Analysis"
-            width={600}
-            height={503}
-          />
-          <p className="public-eyebrow">
-            For your kitchen. And the business it’s becoming.
-          </p>
-          <h1>
-            Know your costs.
-            <br />
-            Organize your kitchen.
-            <br />
-            <em>Build your business.</em>
-          </h1>
-          <p className="public-lead">
-            Your recipes are personal. Your numbers shouldn’t be a guessing
-            game. Bring ingredients, costing, production, and business records
-            together in one thoughtful oven.
-          </p>
-          <div className="public-actions">
-            <CreateAccountLink />
-            <a className="public-text-link" href="/pricing">
-              View Plans
-            </a>
-            <a className="public-text-link" href="/features">
-              Take a look inside
-            </a>
-          </div>
-          <p className="public-fine">
-            Compare the approved monthly prices and current plan availability.
-            Paid access starts after verified billing.
-          </p>
-        </div>
-        <div className="hero-product">
-          <div className="hero-product-heading">
-            <span>
-              The kitchen notebook,
+      <section className="home-hero-backdrop" aria-labelledby="home-heading">
+        <div className="public-hero public-width">
+          <div className="hero-copy">
+            <p className="public-eyebrow">
+              For your kitchen. And the business it’s becoming.
+            </p>
+            <h1 id="home-heading">
+              Know your costs.
               <br />
-              <em>with the numbers connected.</em>
-            </span>
+              Organize your kitchen.
+              <br />
+              <em>Build your business.</em>
+            </h1>
+            <p className="public-lead">
+              Your recipes are personal. Your numbers shouldn’t be a guessing
+              game. Bring ingredients, costing, production, and business records
+              together in one thoughtful oven.
+            </p>
+            <div className="public-actions">
+              <CreateAccountLink />
+              <a className="public-button home-plans" href="/pricing">
+                View Plans
+              </a>
+              <a className="public-text-link" href="/features">
+                Take a look inside
+              </a>
+            </div>
+            <p className="public-fine">
+              Compare the approved monthly prices and current plan availability.
+              Paid access starts after verified billing.
+            </p>
           </div>
-          <HomeReel />
-          <div className="hero-note">
-            From a bag of flour to a better-informed price.
+          <div className="hero-product">
+            <div className="hero-product-heading">
+              <span>
+                The kitchen notebook,
+                <br />
+                <em>with the numbers connected.</em>
+              </span>
+            </div>
+            <HomeReel />
+            <div className="hero-note">
+              From a bag of flour to a better-informed price.
+            </div>
+            <div className="home-badge">
+              <img src="/brand/cottage-pantry-logo-transparent.webp" alt="" width={600} height={503} />
+              <span>Made for home bakers</span>
+            </div>
           </div>
         </div>
       </section>
+      <HomeMarquee />
       <section className="public-workflow" aria-labelledby="workflow-heading">
         <WorkspaceBackground />
         <div className="public-width workflow-content">
