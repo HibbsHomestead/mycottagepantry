@@ -1,6 +1,6 @@
 import { WorkspaceBackground } from './workspace-background'
 import { PublicPhotoHero } from './public-photo-hero'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BackToTop } from './back-to-top'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowRight, Expand, X } from 'lucide-react'
@@ -258,6 +258,42 @@ const questions = [
 ] as const
 
 export function ProductTour() {
+  const navigation = useRef<HTMLElement>(null)
+  const [active, setActive] = useState<string>('costing')
+
+  useEffect(() => {
+    const nav = navigation.current
+    if (!nav) return
+    const modules = sections.map(({ id }) => document.getElementById(id))
+    const update = () => {
+      const cutoff = nav.getBoundingClientRect().bottom + 28
+      let current: string = sections[0].id
+      for (const module of modules) {
+        if (module && module.getBoundingClientRect().top <= cutoff) {
+          current = module.id
+        }
+      }
+      setActive(current)
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+
+  useEffect(() => {
+    const nav = navigation.current
+    const item = nav?.querySelector('[aria-current="location"]')
+    if (!nav || !item) return
+    const bounds = nav.getBoundingClientRect()
+    const pill = item.getBoundingClientRect()
+    if (pill.left < bounds.left) nav.scrollLeft += pill.left - bounds.left - 8
+    if (pill.right > bounds.right) nav.scrollLeft += pill.right - bounds.right + 8
+  }, [active])
+
   return (
     <>
       <PublicPhotoHero>
@@ -285,11 +321,16 @@ export function ProductTour() {
         </p>
       </PublicPhotoHero>
       <nav
+        ref={navigation}
         className="tour-navigation public-width"
         aria-label="Product tour sections"
       >
         {sections.map((s, index) => (
-          <a href={`#${s.id}`} key={s.id}>
+          <a
+            href={`#${s.id}`}
+            key={s.id}
+            aria-current={active === s.id ? 'location' : undefined}
+          >
             <small aria-hidden="true">0{index + 1}</small>
             {s.nav}
           </a>
