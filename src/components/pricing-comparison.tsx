@@ -247,8 +247,8 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
         </p>
         {mergedPreview && (
           <p>
-            The $15 plan and the limits below are proposed. Current prices,
-            subscriptions and limits still apply.
+            The $15 plan and the 100-item ingredient and packaging cap are
+            recommendations. Current published prices and limits still apply.
           </p>
         )}
       </div>
@@ -309,11 +309,7 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
                     <th scope="row">{limit.label}</th>
                     {columns.map((p) => (
                       <td key={p.id}>
-                        {p.id === 'free'
-                          ? limit.free
-                          : p.id === 'bakers-bench'
-                            ? limit.merged
-                            : 'No plan count cap'}
+                        {p.id === 'free' ? limit.free : 'No plan count cap'}
                       </td>
                     ))}
                   </tr>
@@ -429,7 +425,7 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
         {pricingFootnotes.map((note, index) => (
           <li id={`plan-note-${index + 1}`} key={note}>
             {mergedPreview && index === 0
-              ? 'General usage safeguards still apply. The count limits shown above are for review.'
+              ? 'General usage safeguards still apply.'
               : note}
           </li>
         ))}

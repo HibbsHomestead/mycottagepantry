@@ -61,7 +61,6 @@ it('keeps the entire verified solo-business core in every paid proposal without 
     expect(Object.values(proposedRecordLimits[plan])).toEqual([
       null,
       null,
-      null,
     ])
     for (const feature of [
       'costRecords',
@@ -85,11 +84,10 @@ it('keeps the entire verified solo-business core in every paid proposal without 
     }
   }
 })
-it('defines Free separately from paid scope and never counts cost-only records as stock-tracked items', () => {
+it('sets Free record caps separately from paid scope', () => {
   expect(proposedRecordLimits.free).toEqual({
-    activeRecipes: 5,
-    activeProducts: 5,
-    activeStockTrackedItems: 10,
+    activeRecipes: 25,
+    activeProducts: 25,
   })
   expect(proposedRecordLimits.free).not.toHaveProperty('costRecords')
   for (const feature of [

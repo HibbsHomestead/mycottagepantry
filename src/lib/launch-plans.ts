@@ -27,15 +27,15 @@ export const launchPricing = {
       caption: 'A place to start',
       description: 'A small working toolkit. No credit card required.',
       highlights: [
-        'Recipes and product pricing; proposed record limits are not active',
+        'Recipes and product pricing; up to 25 active recipes and 25 active products where Free caps apply',
         'Ingredient & packaging cost records; complete costing',
         'Recipe/product links and pricing tools',
-        'Stock records; proposed stock count limits are not active',
+        'Stock records and inventory history',
         'Individual batches with stock coverage review required',
         'Standard label layouts, essential customization & data export',
       ],
       caveat:
-        'Free setup requires email verification and valid business details, with no payment method. Proposed count limits are not active. Free batch coverage and standard-label scope remain partial. Sales, expenses and business reports are outside Free scope.',
+        'Free setup requires email verification and valid business details, with no payment method. Free caps, where enforced, allow 25 active recipes and 25 active products. Free batch coverage and standard-label scope remain partial. Basic Finance and business reports are included.',
     },
     {
       id: 'mixing-bowl',
@@ -242,7 +242,7 @@ export const launchFeatures = [
     status: 'implemented',
     plans: allPlans,
     freeScope: {
-      label: '5 active recipes · limit not implemented',
+      label: '25 active recipes where Free caps apply',
       status: 'needs_refinement',
     },
   },
@@ -258,7 +258,7 @@ export const launchFeatures = [
     status: 'implemented',
     plans: allPlans,
     freeScope: {
-      label: '5 active products · limit not implemented',
+      label: '25 active products where Free caps apply',
       status: 'needs_refinement',
     },
   },
@@ -274,7 +274,7 @@ export const launchFeatures = [
     status: 'implemented',
     plans: allPlans,
     freeScope: {
-      label: '10 active stock-tracked items · coverage review needed',
+      label: 'Stock coverage varies by setup',
       status: 'needs_refinement',
     },
   },
@@ -569,29 +569,24 @@ export const proposedRecordLimits: Record<
   {
     activeRecipes: number | null
     activeProducts: number | null
-    activeStockTrackedItems: number | null
   }
 > = {
-  free: { activeRecipes: 5, activeProducts: 5, activeStockTrackedItems: 10 },
+  free: { activeRecipes: 25, activeProducts: 25 },
   'mixing-bowl': {
     activeRecipes: null,
     activeProducts: null,
-    activeStockTrackedItems: null,
   },
   'bakers-bench': {
     activeRecipes: null,
     activeProducts: null,
-    activeStockTrackedItems: null,
   },
   'cottage-kitchen': {
     activeRecipes: null,
     activeProducts: null,
-    activeStockTrackedItems: null,
   },
   'cottage-mercantile': {
     activeRecipes: null,
     activeProducts: null,
-    activeStockTrackedItems: null,
   },
 }
 export function planIncludes(plan: PlanId, feature: FeatureId) {

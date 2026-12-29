@@ -1,4 +1,9 @@
-import { launchFeatures, type FeatureId, type PlanId } from './launch-plans'
+import {
+  launchFeatures,
+  proposedRecordLimits,
+  type FeatureId,
+  type PlanId,
+} from './launch-plans'
 import { featureGroups, featurePresentation } from './plan-presentation'
 
 const hiddenRows: readonly FeatureId[] = [
@@ -14,7 +19,7 @@ export const pricingGroups = featureGroups.map((group) => ({
 }))
 
 export const pricingFootnotes = [
-  'The 5 recipe, 5 product and 10 stock-tracked item caps apply to Free test ovens and ovens that fall back to Free after paid coverage ends.',
+  'The 25 recipe and 25 product caps apply to Free test ovens and ovens that fall back to Free after paid coverage ends.',
   'Free test ovens require tracked ingredients and packaging to complete a batch; other batch requirements still apply.',
   'Standard label access varies by setup; the Free test oven does not support label export.',
   'Receipt and vendor matching are available, but purchase orders are not part of this workflow.',
@@ -85,10 +90,9 @@ export function pricingCell(plan: PlanId, id: FeatureId): PricingCell {
 
 /** Display data only. Keep these draft terms out of plan IDs and checkout. */
 export const mergedPricingLimits = [
-  { label: 'Recipes', free: 25, merged: 100 },
-  { label: 'Products', free: 25, merged: 100 },
-  { label: 'Stock-tracked inventory items', free: 25, merged: 100 },
-  { label: 'Ingredients & packaging items', free: 100, merged: 100 },
+  { label: 'Recipes', free: proposedRecordLimits.free.activeRecipes },
+  { label: 'Products', free: proposedRecordLimits.free.activeProducts },
+  { label: 'Ingredients & packaging items', free: 100 },
 ] as const
 
 const maturityRank: Record<string, number> = {

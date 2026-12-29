@@ -31,14 +31,7 @@ it('shows the higher draft scope without representing unfinished features as inc
     'periodComparisons',
   ] as const)
     expect(mergedPricingCell(feature).text).toBe('Coming soon')
-  expect(mergedPricingLimits.map(({ free, merged }) => [free, merged])).toEqual(
-    [
-      [25, 100],
-      [25, 100],
-      [25, 100],
-      [100, 100],
-    ],
-  )
+  expect(mergedPricingLimits.map(({ free }) => free)).toEqual([25, 25, 100])
   expect(launchPricing.plans.map((plan) => plan.monthlyUsd)).toEqual([
     0, 10, 20, 30, 40,
   ])
