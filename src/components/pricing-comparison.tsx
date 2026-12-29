@@ -12,6 +12,8 @@ import {
   pricingCell,
   pricingFootnotes,
   pricingGroups,
+  mergedPricingLimits,
+  mergedPricingCell,
 } from '@/lib/pricing-table'
 import { signupPlanHref } from '@/lib/signup-plan'
 
@@ -29,7 +31,34 @@ function Footnote({ number }: { number: number }) {
   )
 }
 
-export function PricingComparison({ photo = false }: { photo?: boolean }) {
+export function PricingComparison({
+  photo = false,
+  mergedPreview = false,
+}: {
+  photo?: boolean
+  mergedPreview?: boolean
+}) {
+  if (!mergedPreview) return <LivePricingComparison photo={photo} />
+  return (
+    <>
+      <PublicPhotoHero>
+        <p className="public-eyebrow">Plans &amp; pricing</p>
+        <h1 id="merged-pricing-title">Four-plan comparison</h1>
+        <p className="public-lead">
+          Preview of the proposed plans, prices and limits.
+        </p>
+      </PublicPhotoHero>
+      <section
+        className="public-width plan-comparison"
+        aria-labelledby="merged-pricing-title"
+      >
+        <PricingTable mergedPreview />
+      </section>
+    </>
+  )
+}
+
+function LivePricingComparison({ photo }: { photo: boolean }) {
   const availability = useStripePurchaseAvailability()
   const owner = usePricingBilling()
   const business = owner.data
@@ -184,12 +213,44 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
       >
         Compare all features
       </a>
+      <PricingTable />
+    </section>
+  )
+  return photo ? (
+    <>
+      <PublicPhotoHero>
+        {heading}
+        <p className="public-lead">{intro}</p>
+      </PublicPhotoHero>
+      {comparison}
+    </>
+  ) : (
+    comparison
+  )
+}
+
+function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
+  const columns = mergedPreview
+    ? publicPlans
+        .filter((plan) => plan.id !== 'mixing-bowl')
+        .map((plan) =>
+          plan.id === 'bakers-bench' ? { ...plan, monthlyUsd: 15 } : plan,
+        )
+    : publicPlans
+  return (
+    <>
       <div className="plan-table-heading">
         <h3 id="plan-details-title">A closer look at each plan</h3>
         <p>
           Blank cells mean the feature is outside that plan’s scope. Scroll
           sideways to compare plans on smaller screens.
         </p>
+        {mergedPreview && (
+          <p>
+            The $15 plan and the limits below are proposed. Current prices,
+            subscriptions and limits still apply.
+          </p>
+        )}
       </div>
       <div
         className="plan-table-scroll"
@@ -198,11 +259,15 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
         tabIndex={0}
       >
         <table className="plan-details-table">
-          <caption>Monthly prices and complete feature comparison</caption>
+          <caption>
+            {mergedPreview
+              ? 'Proposed monthly prices and feature comparison'
+              : 'Monthly prices and complete feature comparison'}
+          </caption>
           <thead>
             <tr>
               <th scope="col">Feature or limit</th>
-              {publicPlans.map((p) => (
+              {columns.map((p) => (
                 <th scope="col" key={p.id}>
                   <strong>{p.name}</strong>
                   <span>${p.monthlyUsd}/month</span>
@@ -212,47 +277,79 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
           </thead>
           <tbody>
             <tr className="plan-group">
-              <th scope="rowgroup" colSpan={publicPlans.length + 1}>
-                <span>Pricing &amp; current allowances</span>
+              <th scope="rowgroup" colSpan={columns.length + 1}>
+                <span>
+                  {mergedPreview ? 'Pricing' : 'Pricing & current allowances'}
+                </span>
               </th>
             </tr>
             <tr>
               <th scope="row">Monthly price per business</th>
-              {publicPlans.map((p) => (
+              {columns.map((p) => (
                 <td key={p.id}>${p.monthlyUsd} USD/month</td>
               ))}
             </tr>
             <tr>
               <th scope="row">Team members and invitations</th>
-              {publicPlans.map((p) => (
+              {columns.map((p) => (
                 <td key={p.id}>
                   <span className="feature-state">Coming soon</span>
                 </td>
               ))}
             </tr>
-            <tr>
-              <th scope="row">Recipe, product &amp; stock record counts</th>
-              {publicPlans.map((p) => (
-                <td key={p.id}>
-                  {p.id === 'free' ? (
-                    <>
-                      Depends on oven setup <Footnote number={1} />
-                    </>
-                  ) : (
-                    'No plan count cap'
-                  )}
-                </td>
-              ))}
-            </tr>
+            {mergedPreview ? (
+              <>
+                <tr className="plan-group">
+                  <th scope="rowgroup" colSpan={columns.length + 1}>
+                    <span>Limits</span>
+                  </th>
+                </tr>
+                {mergedPricingLimits.map((limit) => (
+                  <tr key={limit.label}>
+                    <th scope="row">{limit.label}</th>
+                    {columns.map((p) => (
+                      <td key={p.id}>
+                        {p.id === 'free'
+                          ? limit.free
+                          : p.id === 'bakers-bench'
+                            ? limit.merged
+                            : 'No plan count cap'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                <tr>
+                  <th scope="row">Finance entries</th>
+                  {columns.map((p) => (
+                    <td key={p.id}>No plan count cap</td>
+                  ))}
+                </tr>
+              </>
+            ) : (
+              <tr>
+                <th scope="row">Recipe, product &amp; stock record counts</th>
+                {columns.map((p) => (
+                  <td key={p.id}>
+                    {p.id === 'free' ? (
+                      <>
+                        Depends on oven setup <Footnote number={1} />
+                      </>
+                    ) : (
+                      'No plan count cap'
+                    )}
+                  </td>
+                ))}
+              </tr>
+            )}
             <tr>
               <th scope="row">Saved booth layouts</th>
-              {publicPlans.map((p) => (
+              {columns.map((p) => (
                 <td key={p.id}>{p.boothPlanLimit ?? 'No plan count cap'}</td>
               ))}
             </tr>
             <tr>
               <th scope="row">Recipe import safeguards</th>
-              {publicPlans.map((p) => (
+              {columns.map((p) => (
                 <td key={p.id}>
                   {planIncludes(p.id, 'recipeImport') ? (
                     <>
@@ -266,7 +363,7 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
             </tr>
             <tr>
               <th scope="row">Handmade design size</th>
-              {publicPlans.map((p) => (
+              {columns.map((p) => (
                 <td key={p.id}>
                   {planIncludes(p.id, 'handmadeDesigns') ? (
                     '1–100 material lines'
@@ -279,7 +376,7 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
             {pricingGroups.map((group) => (
               <Fragment key={group.name}>
                 <tr className="plan-group">
-                  <th scope="rowgroup" colSpan={publicPlans.length + 1}>
+                  <th scope="rowgroup" colSpan={columns.length + 1}>
                     <span>{group.name}</span>
                   </th>
                 </tr>
@@ -288,8 +385,11 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
                   return (
                     <tr key={id}>
                       <th scope="row">{feature.label}</th>
-                      {publicPlans.map((p) => {
-                        const cell = pricingCell(p.id, id)
+                      {columns.map((p) => {
+                        const cell =
+                          mergedPreview && p.id === 'bakers-bench'
+                            ? mergedPricingCell(id)
+                            : pricingCell(p.id, id)
                         return (
                           <td key={p.id}>
                             {cell.status === 'excluded' ? (
@@ -302,12 +402,12 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
                                   {cell.status === 'implemented' && (
                                     <span aria-hidden="true">✓ </span>
                                   )}
-                                  {'checkOnly' in cell && cell.checkOnly ? (
+                                  {cell.checkOnly ? (
                                     <span className="sr-only">{cell.text}</span>
                                   ) : (
                                     cell.text
                                   )}
-                                  {'footnote' in cell && cell.footnote && (
+                                  {cell.footnote && (
                                     <Footnote number={cell.footnote} />
                                   )}
                                 </span>
@@ -328,7 +428,9 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
       <ol className="plan-table-footnotes" aria-label="Plan details">
         {pricingFootnotes.map((note, index) => (
           <li id={`plan-note-${index + 1}`} key={note}>
-            {note}
+            {mergedPreview && index === 0
+              ? 'General usage safeguards still apply. The count limits shown above are for review.'
+              : note}
           </li>
         ))}
       </ol>
@@ -336,17 +438,6 @@ export function PricingComparison({ photo = false }: { photo?: boolean }) {
         Every business retains its existing records, history and exports when
         access changes.
       </p>
-    </section>
-  )
-  return photo ? (
-    <>
-      <PublicPhotoHero>
-        {heading}
-        <p className="public-lead">{intro}</p>
-      </PublicPhotoHero>
-      {comparison}
     </>
-  ) : (
-    comparison
   )
 }

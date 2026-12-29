@@ -31,7 +31,15 @@ const futureRows: Partial<Record<FeatureId, string>> = {
   salesIntegration: '',
 }
 
-export function pricingCell(plan: PlanId, id: FeatureId) {
+type PricingCell = {
+  status: string
+  text: string
+  note: string
+  footnote?: number
+  checkOnly?: boolean
+}
+
+export function pricingCell(plan: PlanId, id: FeatureId): PricingCell {
   const cell = featurePresentation(plan, id)
   const feature = launchFeatures.find((entry) => entry.id === id)!
   const available = (feature.plans as readonly PlanId[]).includes(plan)
@@ -73,4 +81,39 @@ export function pricingCell(plan: PlanId, id: FeatureId) {
     }
 
   return cell
+}
+
+/** Display data only. Keep these draft terms out of plan IDs and checkout. */
+export const mergedPricingLimits = [
+  { label: 'Recipes', free: 25, merged: 100 },
+  { label: 'Products', free: 25, merged: 100 },
+  { label: 'Stock-tracked inventory items', free: 25, merged: 100 },
+  { label: 'Ingredients & packaging items', free: 100, merged: 100 },
+] as const
+
+const maturityRank: Record<string, number> = {
+  excluded: 0,
+  launch_review: 0,
+  planned: 1,
+  needs_refinement: 2,
+  implemented: 3,
+}
+
+export function mergedPricingCell(id: FeatureId) {
+  const mixingBowl = pricingCell('mixing-bowl', id)
+  const bakersBench = pricingCell('bakers-bench', id)
+  return maturityRank[mixingBowl.status] > maturityRank[bakersBench.status]
+    ? mixingBowl
+    : bakersBench
+}
+
+export function canPreviewMergedPricing(
+  context: string | undefined,
+  hostname: string,
+) {
+  return (
+    context === 'deploy-preview' ||
+    (context === 'dev' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
+  )
 }
