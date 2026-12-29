@@ -37,6 +37,12 @@ export async function stripeTestEvidence(c: AdminClient) {
       row.manual_grant,
       row.identity_owner,
     )
+    const missingCheckoutEvidence = [
+      !row.session_id && 'linked completed checkout',
+      !row.invoice_id && 'paid invoice',
+      !row.event_id && 'processed Stripe event',
+      !row.paid_through && 'paid-through date',
+    ].filter(Boolean)
     return {
       businessId: row.business_id,
       workspace: row.business_name,
@@ -46,9 +52,8 @@ export async function stripeTestEvidence(c: AdminClient) {
       event: row.event_id,
       paidThrough: row.paid_through,
       override: access.assigned,
-      checkout: Boolean(
-        row.session_id && row.invoice_id && row.event_id && row.paid_through,
-      ),
+      checkout: missingCheckoutEvidence.length === 0,
+      missingCheckoutEvidence,
       access: Boolean(
         !access.manualValid &&
         access.source === 'stripe_test' &&

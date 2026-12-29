@@ -44,7 +44,7 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
     liveChecks.webhook &&
     live?.configuration?.policy
   const reviewReady = Boolean(
-    savedReview && draft === null && savedReview.account === live?.account_id,
+    readiness.reviewBlocker === null && savedReview && draft === null,
   )
   const enabled =
     live?.checkout_enabled && live?.configuration?.liveCheckoutApprovedAt
@@ -81,6 +81,12 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
       </div>
       <div className="readiness-row">
         <h3>TEST checkout evidence · {status(evidence?.checkout)}</h3>
+        {!!evidence?.missingCheckoutEvidence?.length && (
+          <p>
+            Missing for this workspace:{' '}
+            {evidence.missingCheckoutEvidence.join(', ')}.
+          </p>
+        )}
         {candidates.length > 0 && (
           <label>
             TEST workspace
@@ -178,6 +184,7 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
         <h3>
           Existing subscriber review · {reviewReady ? 'Saved' : 'Pending'}
         </h3>
+        {readiness.reviewBlocker && <p>Please {readiness.reviewBlocker}.</p>}
         {Object.entries(reviewFields).map(([field, label]) => (
           <label key={field}>
             {label}
