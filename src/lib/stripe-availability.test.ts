@@ -1,5 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  approvedLiveStripePrice,
+  liveStripeAccount,
+} from '../../netlify/lib/stripe-live-catalog'
 import type { AdminMetadata } from './platform-admin-types'
 const fixture = vi.hoisted(() => ({
   context: 'production',
@@ -13,6 +17,10 @@ vi.mock('../../netlify/lib/stripe-provider', async (original) => ({
   ...(await original<typeof import('../../netlify/lib/stripe-provider')>()),
   stripeSettings: () => fixture.settings,
 }))
+import {
+  stripePriceIssue,
+  stripeTierPurchasable,
+} from '../../netlify/lib/stripe-provider'
 import handler from '../../netlify/functions/stripe-billing.mts'
 beforeEach(() =>
   vi.stubGlobal('Netlify', {
@@ -26,13 +34,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 const settings = () => ({
-  account_id: 'acct_fixture',
+  account_id: liveStripeAccount,
   validated_at: '2026-11-14',
   webhook_verified_at: '2026-11-14',
   checkout_enabled: true,
   configuration: {
     liveCheckoutApprovedAt: '2026-11-14T00:00:00Z',
     policy: {},
+    webhookEndpoint: 'we_fixture',
     mappings: {
       'mixing-bowl': {
         price: 'price_mixing',
@@ -59,13 +68,11 @@ const available = async () => {
   expect(result.headers.get('cache-control')).toContain('no-store')
   return result.json()
 }
-it('offers approved Mercantile only with verified mapping and explicit provider activation', async () => {
+it('offers the three pinned prices without reopening the retired tier', async () => {
   fixture.settings = settings()
   expect(await available()).toEqual({
-    plans: ['mixing-bowl', 'cottage-mercantile'],
+    plans: ['bakers-bench', 'cottage-kitchen', 'cottage-mercantile'],
   })
-  fixture.settings.configuration.mappings['cottage-mercantile'].purchase = false
-  expect(await available()).toEqual({ plans: ['mixing-bowl'] })
 })
 it('never advertises live checkout from a preview or incomplete provider configuration', async () => {
   fixture.settings = settings()
@@ -82,24 +89,10 @@ it('never advertises live checkout from a preview or incomplete provider configu
     expect(await available()).toEqual({ plans: [] })
   }
 })
-it('requires mappings verified for the connected Stripe account', async () => {
-  fixture.settings = settings()
-  fixture.settings.configuration.mappings['mixing-bowl'].account = 'acct_other'
-  expect(await available()).toEqual({ plans: ['cottage-mercantile'] })
-  fixture.settings = settings()
-  delete fixture.settings.configuration.mappings['mixing-bowl'].verifiedAt
-  expect(await available()).toEqual({ plans: ['cottage-mercantile'] })
-  fixture.settings.configuration.mappings['cottage-mercantile'].account =
-    'acct_other'
-  expect(await available()).toEqual({ plans: [] })
-  fixture.settings = settings()
-  delete fixture.settings.configuration.mappings['cottage-mercantile']
-    .verifiedAt
-  expect(await available()).toEqual({ plans: ['mixing-bowl'] })
-  delete fixture.settings.configuration.mappings['mixing-bowl'].verifiedAt
+it('fails closed when the saved account is not the reviewed Live account', async () => {
+  fixture.settings = { ...settings(), account_id: 'acct_other' }
   expect(await available()).toEqual({ plans: [] })
 })
-
 it('never treats old automatic launch readiness as explicit live checkout approval', async () => {
   fixture.settings = settings()
   delete fixture.settings.configuration.liveCheckoutApprovedAt
@@ -109,7 +102,7 @@ it('never treats old automatic launch readiness as explicit live checkout approv
 
 it('explains the precise tier blocker without exposing provider identifiers', async () => {
   fixture.settings = settings()
-  delete fixture.settings.configuration.mappings['mixing-bowl'].verifiedAt
+  delete fixture.settings.configuration.webhookEndpoint
   const response = await handler(
     new Request(
       'https://mycottagepantry.com/api/stripe/billing?view=availability&details=1',
@@ -117,11 +110,34 @@ it('explains the precise tier blocker without exposing provider identifiers', as
   )
   const result = await response.json()
   expect(
-    result.tiers.find((p: { id: string }) => p.id === 'mixing-bowl'),
+    result.tiers.find((p: { id: string }) => p.id === 'bakers-bench'),
   ).toMatchObject({
     purchasable: false,
-    reason: 'A validated recurring Price mapping is missing for this tier.',
+    reason: 'Signed Stripe webhook delivery needs verification.',
   })
   expect(JSON.stringify(result)).not.toMatch(/acct_|price_|ciphertext|secret/)
-  expect(result.plans).toContain('cottage-mercantile')
+  expect(result.plans).toEqual([])
+})
+
+it('accepts only the exact reviewed Live Price without requiring Stripe metadata edits', () => {
+  const price = {
+    id: approvedLiveStripePrice('bakers-bench'),
+    active: true,
+    livemode: true,
+    currency: 'usd',
+    unit_amount: 1500,
+    type: 'recurring',
+    billing_scheme: 'per_unit',
+    recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    product: { active: true },
+  }
+  expect(stripePriceIssue(price, 'bakers-bench', 'live')).toBeNull()
+  expect(
+    stripePriceIssue({ ...price, id: 'price_other' }, 'bakers-bench', 'live'),
+  ).toMatch(/reviewed Live/)
+  expect(
+    stripePriceIssue({ ...price, unit_amount: 2000 }, 'bakers-bench', 'live'),
+  ).toMatch(/amount/)
+  expect(stripeTierPurchasable('mixing-bowl', 'live')).toBe(false)
+  expect(stripeTierPurchasable('mixing-bowl', 'test')).toBe(false)
 })

@@ -42,7 +42,7 @@ export const launchPricing = {
       boothPlanLimit: 12,
       assignable: true,
       stripeLiveApproved: true,
-      publication: 'draft',
+      publication: 'unpublished_draft',
       name: 'Mixing Bowl',
       monthlyUsd: 10,
       users: 5,
@@ -67,11 +67,11 @@ export const launchPricing = {
       stripeLiveApproved: true,
       publication: 'draft',
       name: 'Baker’s Bench',
-      monthlyUsd: 20,
+      monthlyUsd: 15,
       users: 5,
       caption: 'Advanced planning · proposal',
       description:
-        'Everything in Mixing Bowl, with proposed tools for planning ahead.',
+        'Costing, inventory, production, labels and Finance for a growing food business.',
       highlights: [
         'Proposed: multi-batch planning',
         'Proposed: consolidated ingredient & packaging requirements',

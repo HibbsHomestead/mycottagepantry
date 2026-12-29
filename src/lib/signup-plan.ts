@@ -1,8 +1,12 @@
-import { launchPricing, type PlanId } from './launch-plans'
+import { launchPricing, planVisible, type PlanId } from './launch-plans'
 
 /** A registration preference, never a grant or proof of payment. */
 export function signupPlan(value: unknown): PlanId {
-  if (!launchPricing.plans.some((plan) => plan.id === value))
+  if (
+    !launchPricing.plans.some(
+      (plan) => plan.id === value && planVisible(plan.id),
+    )
+  )
     throw new Error('Choose a listed plan. No different plan was selected.')
   return value as PlanId
 }

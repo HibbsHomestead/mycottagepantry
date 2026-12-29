@@ -22,6 +22,8 @@ import {
   stripeSettings,
   stripeRequest,
   validatedPrice,
+  stripePurchaseMapping,
+  assertReviewedLiveStripeDestination,
   type StripeEnvironment,
 } from './stripe-provider'
 
@@ -303,21 +305,29 @@ export async function stripeChangePreview(
       'A subscription change is already pending. Refresh billing or cancel the scheduled change first.',
     )
   const seatUsage = await requireSeats(c, member.id, target.id)
+  const currentCents = Number.isSafeInteger(item.price?.unit_amount)
+    ? item.price.unit_amount
+    : current.monthlyUsd * 100
   const kind =
     target.id === 'free'
       ? 'cancel'
-      : target.monthlyUsd > current.monthlyUsd
+      : target.monthlyUsd * 100 > currentCents
         ? 'upgrade'
         : 'downgrade'
-  const mapping = settings.configuration?.mappings?.[target.id]
+  const mapping = stripePurchaseMapping(settings, target.id, environment)
   if (target.id !== 'free') {
     const availability = stripePlanAvailability(
       settings,
       environment,
       deploymentRuntime().context === 'production',
       false,
-    ).find((p) => p.id === target.id)!
-    if (!availability.purchasable) fail('PLAN_UNAVAILABLE', availability.reason)
+    ).find((p) => p.id === target.id)
+    if (!availability?.purchasable)
+      fail(
+        'PLAN_UNAVAILABLE',
+        availability?.reason || 'This plan is no longer offered.',
+      )
+    await assertReviewedLiveStripeDestination(settings, environment)
     await validatedPrice(key, mapping?.price, target.id, environment)
   }
   if (
@@ -360,7 +370,7 @@ export async function stripeChangePreview(
     fromUsers: planUserLimit(current.id),
     toUsers: planUserLimit(target.id),
     seatUsage,
-    fromMonthlyCents: current.monthlyUsd * 100,
+    fromMonthlyCents: currentCents,
     toMonthlyCents: target.monthlyUsd * 100,
     added: launchFeatures
       .filter((f) => !currentlyIncludes(f.id) && planIncludes(target.id, f.id))
@@ -481,13 +491,14 @@ export async function stripeConfirmChange(
       ).find((p) => p.id === change.to_plan)
       if (
         !availability?.purchasable ||
-        settings.configuration.mappings[change.to_plan]?.price !==
+        stripePurchaseMapping(settings, change.to_plan, environment)?.price !==
           change.to_price
       )
         fail(
           'PLAN_UNAVAILABLE',
           'Purchase availability or the Price mapping changed. Review a new preview.',
         )
+      await assertReviewedLiveStripeDestination(settings, environment)
       await validatedPrice(key, change.to_price, change.to_plan, environment)
     }
     if (change.kind === 'upgrade') {

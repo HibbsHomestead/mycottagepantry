@@ -561,10 +561,10 @@ export function FeaturesPage() {
     </PublicSite>
   )
 }
-export function PricingPage({ mergedPreview = false }: { mergedPreview?: boolean } = {}) {
+export function PricingPage() {
   return (
     <PublicSite marketing photo>
-      <PricingComparison photo mergedPreview={mergedPreview} />
+      <PricingComparison photo />
     </PublicSite>
   )
 }

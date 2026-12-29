@@ -1,3 +1,7 @@
+import {
+  approvedLiveStripePrice,
+  liveStripeAccount,
+} from '../../netlify/lib/stripe-live-catalog'
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createHmac, randomBytes } from 'node:crypto'
@@ -293,12 +297,14 @@ it('denies provider actions without platform MFA, even with a business Owner rol
 function activationFixture(environment: 'test' | 'live' = 'test') {
   const row: AdminMetadata = {
     environment,
+    account_id: environment === 'live' ? liveStripeAccount : 'acct_fixture',
     ciphertext: 'encrypted-fixture',
     validated_at: '2026-11-14T08:00:00Z',
     webhook_verified_at: '2026-11-14T08:01:00Z',
     checkout_enabled: false,
     configuration: {
       policy: { portal: 'bpc_fixture' },
+      webhookEndpoint: 'we_fixture',
       mappings: {
         'cottage-kitchen': { price: 'price_fixture', purchase: true },
       },
@@ -592,9 +598,14 @@ it('preserves account validation and mappings when saving only a webhook secret'
   expect(update[0]).toContain('webhook_verified_at=NULL,checkout_enabled=false')
 })
 it.each(['test', 'live'] as const)(
-  'maps the approved $40 six-user tier in %s without activating checkout',
+  'maps the approved six-user tier in %s without activating checkout',
   async (environment) => {
     expect(stripeTierPurchasable('cottage-mercantile', environment)).toBe(true)
+    const account = environment === 'live' ? liveStripeAccount : 'acct_fixture'
+    const priceId =
+      environment === 'live'
+        ? approvedLiveStripePrice('cottage-mercantile')
+        : 'price_fixture'
     const c = {
       release: vi.fn(),
       query: vi.fn(async (sql: string, params: unknown[] = []) => ({
@@ -605,7 +616,7 @@ it.each(['test', 'live'] as const)(
                 {
                   validated_at: new Date().toISOString(),
                   configuration: {},
-                  account_id: 'acct_fixture',
+                  account_id: account,
                   ciphertext: sealStripe(
                     {
                       key:
@@ -623,6 +634,7 @@ it.each(['test', 'live'] as const)(
     }
     const mercantilePrice = {
       ...price,
+      id: priceId,
       livemode: environment === 'live',
       unit_amount: 4000,
       product: {
@@ -640,7 +652,7 @@ it.each(['test', 'live'] as const)(
           environment,
           operation: 'map',
           plan: 'cottage-mercantile',
-          price: 'price_fixture',
+          price: priceId,
           purchase: true,
         }),
       },
@@ -668,10 +680,10 @@ it.each(['test', 'live'] as const)(
       {
         mappings: {
           'cottage-mercantile': {
-            price: 'price_fixture',
+            price: priceId,
             purchase: true,
             verifiedAt: expect.any(String),
-            account: 'acct_fixture',
+            account,
           },
         },
       },
@@ -767,7 +779,7 @@ it('never starts live checkout from a preview/dev copy of enabled production set
   ).toBe(false)
 })
 
-it.each(launchPricing.plans.filter((p) => p.monthlyUsd > 0))(
+it.each(launchPricing.plans.filter((p) => stripeTierPurchasable(p.id, 'test')))(
   'creates and resumes one test checkout for $id at the approved price',
   async (tier) => {
     let attempt: Record<string, unknown> | null = null

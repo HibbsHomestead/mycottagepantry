@@ -88,36 +88,7 @@ export function pricingCell(plan: PlanId, id: FeatureId): PricingCell {
   return cell
 }
 
-/** Display data only. Keep these draft terms out of plan IDs and checkout. */
-export const mergedPricingLimits = [
+export const publicPricingLimits = [
   { label: 'Recipes', free: proposedRecordLimits.free.activeRecipes },
   { label: 'Products', free: proposedRecordLimits.free.activeProducts },
-  { label: 'Ingredients & packaging items', free: 100 },
 ] as const
-
-const maturityRank: Record<string, number> = {
-  excluded: 0,
-  launch_review: 0,
-  planned: 1,
-  needs_refinement: 2,
-  implemented: 3,
-}
-
-export function mergedPricingCell(id: FeatureId) {
-  const mixingBowl = pricingCell('mixing-bowl', id)
-  const bakersBench = pricingCell('bakers-bench', id)
-  return maturityRank[mixingBowl.status] > maturityRank[bakersBench.status]
-    ? mixingBowl
-    : bakersBench
-}
-
-export function canPreviewMergedPricing(
-  context: string | undefined,
-  hostname: string,
-) {
-  return (
-    context === 'deploy-preview' ||
-    (context === 'dev' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
-  )
-}

@@ -1,38 +1,30 @@
 import { expect, it } from 'vitest'
-import { launchPricing } from './launch-plans'
-import {
-  canPreviewMergedPricing,
-  mergedPricingCell,
-  mergedPricingLimits,
-} from './pricing-table'
+import { planAssignable, planBillable } from './launch-plans'
+import { publicPlans } from './plan-presentation'
+import { pricingCell, publicPricingLimits } from './pricing-table'
+import { signupPlan } from './signup-plan'
 
-it('allows the flagged comparison in previews and local development only', () => {
-  expect(
-    canPreviewMergedPricing('deploy-preview', 'preview.example.invalid'),
-  ).toBe(true)
-  expect(canPreviewMergedPricing('dev', 'localhost')).toBe(true)
-  expect(canPreviewMergedPricing('dev', 'mycottagepantry.com')).toBe(false)
-  expect(canPreviewMergedPricing('production', 'localhost')).toBe(false)
-  expect(canPreviewMergedPricing('production', 'mycottagepantry.com')).toBe(
-    false,
-  )
-  expect(canPreviewMergedPricing('branch-deploy', 'localhost')).toBe(false)
-  expect(canPreviewMergedPricing(undefined, 'localhost')).toBe(false)
+it('publishes four plans while retaining the legacy key for existing data', () => {
+  expect(publicPlans.map(({ id, monthlyUsd }) => [id, monthlyUsd])).toEqual([
+    ['free', 0],
+    ['bakers-bench', 15],
+    ['cottage-kitchen', 30],
+    ['cottage-mercantile', 40],
+  ])
+  expect(planAssignable('mixing-bowl')).toBe(true)
+  expect(planBillable('mixing-bowl')).toBe(true)
+  expect(() => signupPlan('mixing-bowl')).toThrow(/listed plan/)
 })
 
-it('shows the higher draft scope without representing unfinished features as included', () => {
-  expect(mergedPricingCell('finance').text).toBe('Included')
-  expect(mergedPricingCell('taxReports').text).toBe('Included')
-  expect(mergedPricingCell('resaleModule').status).toBe('excluded')
+it('shows enforced limits and leaves unfinished workflows as Coming soon', () => {
+  expect(publicPricingLimits.map(({ free }) => free)).toEqual([25, 25])
+  expect(pricingCell('free', 'finance').text).toBe('Included')
+  expect(pricingCell('bakers-bench', 'resaleModule').status).toBe('excluded')
   for (const feature of [
     'basicProductWorkflows',
     'multiBatchPlanning',
     'consolidatedRequirements',
     'periodComparisons',
   ] as const)
-    expect(mergedPricingCell(feature).text).toBe('Coming soon')
-  expect(mergedPricingLimits.map(({ free }) => free)).toEqual([25, 25, 100])
-  expect(launchPricing.plans.map((plan) => plan.monthlyUsd)).toEqual([
-    0, 10, 20, 30, 40,
-  ])
+    expect(pricingCell('bakers-bench', feature).text).toBe('Coming soon')
 })

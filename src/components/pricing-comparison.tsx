@@ -12,8 +12,7 @@ import {
   pricingCell,
   pricingFootnotes,
   pricingGroups,
-  mergedPricingLimits,
-  mergedPricingCell,
+  publicPricingLimits,
 } from '@/lib/pricing-table'
 import { signupPlanHref } from '@/lib/signup-plan'
 
@@ -31,34 +30,7 @@ function Footnote({ number }: { number: number }) {
   )
 }
 
-export function PricingComparison({
-  photo = false,
-  mergedPreview = false,
-}: {
-  photo?: boolean
-  mergedPreview?: boolean
-}) {
-  if (!mergedPreview) return <LivePricingComparison photo={photo} />
-  return (
-    <>
-      <PublicPhotoHero>
-        <p className="public-eyebrow">Plans &amp; pricing</p>
-        <h1 id="merged-pricing-title">Four-plan comparison</h1>
-        <p className="public-lead">
-          Preview of the proposed plans, prices and limits.
-        </p>
-      </PublicPhotoHero>
-      <section
-        className="public-width plan-comparison"
-        aria-labelledby="merged-pricing-title"
-      >
-        <PricingTable mergedPreview />
-      </section>
-    </>
-  )
-}
-
-function LivePricingComparison({ photo }: { photo: boolean }) {
+export function PricingComparison({ photo = false }: { photo?: boolean }) {
   const availability = useStripePurchaseAvailability()
   const owner = usePricingBilling()
   const business = owner.data
@@ -229,14 +201,8 @@ function LivePricingComparison({ photo }: { photo: boolean }) {
   )
 }
 
-function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
-  const columns = mergedPreview
-    ? publicPlans
-        .filter((plan) => plan.id !== 'mixing-bowl')
-        .map((plan) =>
-          plan.id === 'bakers-bench' ? { ...plan, monthlyUsd: 15 } : plan,
-        )
-    : publicPlans
+function PricingTable() {
+  const columns = publicPlans
   return (
     <>
       <div className="plan-table-heading">
@@ -245,12 +211,6 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
           Blank cells mean the feature is outside that plan’s scope. Scroll
           sideways to compare plans on smaller screens.
         </p>
-        {mergedPreview && (
-          <p>
-            The $15 plan and the 100-item ingredient and packaging cap are
-            recommendations. Current published prices and limits still apply.
-          </p>
-        )}
       </div>
       <div
         className="plan-table-scroll"
@@ -259,11 +219,7 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
         tabIndex={0}
       >
         <table className="plan-details-table">
-          <caption>
-            {mergedPreview
-              ? 'Proposed monthly prices and feature comparison'
-              : 'Monthly prices and complete feature comparison'}
-          </caption>
+          <caption>Monthly prices and complete feature comparison</caption>
           <thead>
             <tr>
               <th scope="col">Feature or limit</th>
@@ -278,9 +234,7 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
           <tbody>
             <tr className="plan-group">
               <th scope="rowgroup" colSpan={columns.length + 1}>
-                <span>
-                  {mergedPreview ? 'Pricing' : 'Pricing & current allowances'}
-                </span>
+                <span>Pricing</span>
               </th>
             </tr>
             <tr>
@@ -297,46 +251,28 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
                 </td>
               ))}
             </tr>
-            {mergedPreview ? (
-              <>
-                <tr className="plan-group">
-                  <th scope="rowgroup" colSpan={columns.length + 1}>
-                    <span>Limits</span>
-                  </th>
-                </tr>
-                {mergedPricingLimits.map((limit) => (
-                  <tr key={limit.label}>
-                    <th scope="row">{limit.label}</th>
-                    {columns.map((p) => (
-                      <td key={p.id}>
-                        {p.id === 'free' ? limit.free : 'No plan count cap'}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                <tr>
-                  <th scope="row">Finance entries</th>
-                  {columns.map((p) => (
-                    <td key={p.id}>No plan count cap</td>
-                  ))}
-                </tr>
-              </>
-            ) : (
-              <tr>
-                <th scope="row">Recipe, product &amp; stock record counts</th>
+
+            <tr className="plan-group">
+              <th scope="rowgroup" colSpan={columns.length + 1}>
+                <span>Limits</span>
+              </th>
+            </tr>
+            {publicPricingLimits.map((limit) => (
+              <tr key={limit.label}>
+                <th scope="row">{limit.label}</th>
                 {columns.map((p) => (
                   <td key={p.id}>
-                    {p.id === 'free' ? (
-                      <>
-                        Depends on oven setup <Footnote number={1} />
-                      </>
-                    ) : (
-                      'No plan count cap'
-                    )}
+                    {p.id === 'free' ? limit.free : 'No plan count cap'}
                   </td>
                 ))}
               </tr>
-            )}
+            ))}
+            <tr>
+              <th scope="row">Finance entries</th>
+              {columns.map((p) => (
+                <td key={p.id}>No plan count cap</td>
+              ))}
+            </tr>
             <tr>
               <th scope="row">Saved booth layouts</th>
               {columns.map((p) => (
@@ -382,10 +318,7 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
                     <tr key={id}>
                       <th scope="row">{feature.label}</th>
                       {columns.map((p) => {
-                        const cell =
-                          mergedPreview && p.id === 'bakers-bench'
-                            ? mergedPricingCell(id)
-                            : pricingCell(p.id, id)
+                        const cell = pricingCell(p.id, id)
                         return (
                           <td key={p.id}>
                             {cell.status === 'excluded' ? (
@@ -424,9 +357,7 @@ function PricingTable({ mergedPreview = false }: { mergedPreview?: boolean }) {
       <ol className="plan-table-footnotes" aria-label="Plan details">
         {pricingFootnotes.map((note, index) => (
           <li id={`plan-note-${index + 1}`} key={note}>
-            {mergedPreview && index === 0
-              ? 'General usage safeguards still apply.'
-              : note}
+            {note}
           </li>
         ))}
       </ol>

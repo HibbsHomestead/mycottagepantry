@@ -64,8 +64,7 @@ afterAll(async () => {
 })
 it.each([
   ['free', 0],
-  ['mixing-bowl', 10],
-  ['bakers-bench', 20],
+  ['bakers-bench', 15],
   ['cottage-kitchen', 30],
   ['cottage-mercantile', 40],
 ])(
@@ -121,6 +120,23 @@ it('rejects browser prices, cadence, invalid IDs and cross-origin writes', async
     ).status,
   ).toBe(403)
 })
+it('rejects new Mixing Bowl selections without removing historical preferences', async () => {
+  const before = (
+    await db.query(
+      "SELECT count(*)::int AS total FROM signup_plan_intents WHERE plan_id='mixing-bowl'",
+    )
+  ).rows[0]
+  expect(
+    (await request({ action: 'prepare', planId: 'mixing-bowl' })).status,
+  ).toBe(400)
+  expect(
+    (
+      await db.query(
+        "SELECT count(*)::int AS total FROM signup_plan_intents WHERE plan_id='mixing-bowl'",
+      )
+    ).rows[0],
+  ).toEqual(before)
+})
 it('requires a verified identity to resume', async () => {
   expect((await request({ action: 'resume' })).status).toBe(401)
   runtime.session = {
@@ -169,7 +185,7 @@ it('resumes after verification in another browser, retains later choices and nev
 })
 it('reports expired anonymous selections without creating an alternate choice', async () => {
   const data = await (
-    await request({ action: 'prepare', planId: 'mixing-bowl' })
+    await request({ action: 'prepare', planId: 'bakers-bench' })
   ).json()
   await db.query(
     "UPDATE signup_plan_intents SET expires_at=now()-interval '1 hour' WHERE id=$1",

@@ -25,7 +25,7 @@ it('keeps approved paid prices, proposed Free, total seats and closed commercial
   ).toEqual([
     ['Free', 0, 5],
     ['Mixing Bowl', 10, 5],
-    ['Baker’s Bench', 20, 5],
+    ['Baker’s Bench', 15, 5],
     ['Cottage Kitchen', 30, 5],
     ['Cottage Mercantile', 40, 6],
   ])
@@ -33,7 +33,7 @@ it('keeps approved paid prices, proposed Free, total seats and closed commercial
     launchPricing.plans.map((p) => [p.id, p.assignable, p.publication]),
   ).toEqual([
     ['free', true, 'draft'],
-    ['mixing-bowl', true, 'draft'],
+    ['mixing-bowl', true, 'unpublished_draft'],
     ['bakers-bench', true, 'draft'],
     ['cottage-kitchen', true, 'draft'],
     ['cottage-mercantile', true, 'published'],
@@ -58,10 +58,7 @@ it('keeps the entire verified solo-business core in every paid proposal without 
     'cottage-kitchen',
     'cottage-mercantile',
   ] as const) {
-    expect(Object.values(proposedRecordLimits[plan])).toEqual([
-      null,
-      null,
-    ])
+    expect(Object.values(proposedRecordLimits[plan])).toEqual([null, null])
     for (const feature of [
       'costRecords',
       'recipeCosting',
@@ -325,9 +322,15 @@ it('allows basic Free finance without opening other finance writes', () => {
 
   expect(decide({ action: 'simpleSale', table: 'sales' })).toBe(true)
   expect(decide({ action: 'save', table: 'expenses' })).toBe(true)
-  expect(decide({ action: 'financeEntry', data: { kind: 'expense' } })).toBe(true)
-  expect(decide({ action: 'financeBookEntry', data: { kind: 'income' } })).toBe(true)
-  expect(decide({ action: 'financeBookEntry', data: { kind: 'invoice' } })).toBe(false)
+  expect(decide({ action: 'financeEntry', data: { kind: 'expense' } })).toBe(
+    true,
+  )
+  expect(decide({ action: 'financeBookEntry', data: { kind: 'income' } })).toBe(
+    true,
+  )
+  expect(
+    decide({ action: 'financeBookEntry', data: { kind: 'invoice' } }),
+  ).toBe(false)
   expect(decide({ action: 'squareStage' })).toBe(false)
   expect(decide({ action: 'import', table: 'sales', rows: [] })).toBe(false)
 })
