@@ -1,3 +1,5 @@
+import { signupName } from '../../src/lib/signup-account'
+import { safeWorkspaceReturn } from '../../src/lib/access-state'
 import { demoRequested } from './demo-session'
 import { getIdentityConfig } from '@netlify/identity'
 
@@ -220,6 +222,14 @@ export async function verifiedSession(
     id: user.id as string,
     email: typeof user.email === 'string' ? user.email : '',
     confirmedAt: user.confirmed_at as string | undefined,
+    signupFullName: signupName.safeParse(user.user_metadata?.full_name).data,
+    signupBusinessName: signupName.safeParse(
+      user.user_metadata?.cottage_business_name,
+    ).data,
+    signupReturnTo:
+      typeof user.user_metadata?.cottage_signup_return === 'string'
+        ? safeWorkspaceReturn(user.user_metadata.cottage_signup_return)
+        : undefined,
     // A preference reference only; it never supplies price, role or entitlement.
     signupIntentId:
       typeof user.user_metadata?.cottage_signup_intent === 'string' &&

@@ -515,3 +515,62 @@ it('clears confirmations and restores the correct saved portal when switching en
   ).toHaveValue('bpc_testfixture')
   expect(screen.getByLabelText('TEST checkout confirmation')).toHaveValue('')
 })
+
+it('opens TEST access and read-only billing dialogs without navigating', async () => {
+  const user = userEvent.setup()
+  const candidate = {
+    businessId: 'selected-test',
+    workspace: 'Test workspace',
+    tier: 'cottage-kitchen',
+    subscription: 'sub_testfixture',
+  }
+  const data = {
+    ...activationData,
+    rows: [
+      ...activationData.rows,
+      { environment: 'live', fingerprint: 'fixture' },
+    ],
+    readiness: {
+      candidates: [candidate, { ...candidate, businessId: 'other-test' }],
+    },
+  }
+  const request = vi.fn(async (query: string) =>
+    query.startsWith('section=customers')
+      ? {
+          oven: { id: candidate.businessId, identity_owner: 'owner' },
+          effective: { plan: 'cottage-kitchen', source: 'stripe_test' },
+          tierCatalog: [],
+          manualHistory: [],
+        }
+      : { ...data, readiness: { ...data.readiness, preferred: 'other-test' } },
+  )
+  render(<AdminStripeSettings data={data} request={request} />)
+  await user.selectOptions(screen.getByLabelText('Environment'), 'live')
+  await user.click(
+    screen.getByRole('button', { name: 'Manage workspace access' }),
+  )
+  const access = await screen.findByRole('dialog', {
+    name: 'TEST workspace access',
+  })
+  expect(await within(access).findByText('Access history')).toBeVisible()
+  expect(request).toHaveBeenCalledWith('section=customers&id=selected-test')
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(request).toHaveBeenCalledWith('action=stripe&readiness=1')
+  expect(screen.getByLabelText('TEST workspace')).toHaveValue('selected-test')
+
+  await user.click(screen.getByRole('button', { name: 'Open owner billing' }))
+  const billing = screen.getByRole('dialog', { name: 'TEST workspace billing' })
+  expect(within(billing).getByText(/no stored paid invoice ID/)).toBeVisible()
+  expect(
+    within(billing).getByRole('link', { name: 'Open owner portal controls' }),
+  ).toHaveAttribute('target', '_blank')
+  await user.click(
+    within(billing).getByRole('button', { name: 'Refresh readiness' }),
+  )
+  expect(request).toHaveBeenLastCalledWith('action=stripe&readiness=1')
+  await user.click(
+    within(billing).getByRole('button', { name: 'Close' }),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})

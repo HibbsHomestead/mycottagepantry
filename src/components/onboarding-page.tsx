@@ -67,6 +67,7 @@ export function OnboardingPage() {
         else
           setProfile((old) => ({
             ...old,
+            name: result.selection?.businessName || old.name,
             timezone:
               Intl.DateTimeFormat().resolvedOptions().timeZone || old.timezone,
           }))
@@ -105,7 +106,7 @@ export function OnboardingPage() {
       const result = await registrationRequest('', {
         action: 'saveDraft',
         planId: plan,
-        profile,
+        profile: { ...profile, name: selection?.businessName || profile.name },
         marketingConsent: marketing,
       })
       setAccess(result)
@@ -245,18 +246,24 @@ export function OnboardingPage() {
                 </p>
               )}
               <SubmissionForm onSubmit={save} className="registration-form">
-                <label>
-                  Business/display name
-                  <input
-                    required
-                    name="businessName"
-                    autoComplete="organization"
-                    maxLength={120}
-                    minLength={2}
-                    value={profile.name}
-                    onChange={(e) => change('name', e.target.value)}
-                  />
-                </label>
+                {selection?.businessName ? (
+                  <p>
+                    Business name: <strong>{selection.businessName}</strong>
+                  </p>
+                ) : (
+                  <label>
+                    Business/display name
+                    <input
+                      required
+                      name="businessName"
+                      autoComplete="organization"
+                      maxLength={120}
+                      minLength={2}
+                      value={profile.name}
+                      onChange={(e) => change('name', e.target.value)}
+                    />
+                  </label>
+                )}
                 <div className="registration-grid">
                   <label>
                     Country/region

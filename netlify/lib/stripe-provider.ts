@@ -459,6 +459,16 @@ const subscriberReviewFields = z
   })
   .strict()
 
+function subscriberReviewBlocker(row: AdminMetadata | undefined) {
+  const review = row?.configuration?.activationReviewDraft
+  if (!review) return 'save the Live subscriber review'
+  const result = subscriberReviewFields.safeParse(review)
+  if (!result.success) return 'complete the saved Live subscriber review fields'
+  if (result.data.account !== row?.account_id)
+    return 'save the subscriber review for the validated Live account'
+  return null
+}
+
 export async function stripeAdminView(c: AdminClient, readOnly = false) {
   const encryptionStatus = stripeEncryptionStatus()
   const connectionErrors: Partial<Record<StripeEnvironment, string>> = {}
@@ -502,6 +512,9 @@ export async function stripeAdminView(c: AdminClient, readOnly = false) {
       live: stripeReadinessChecks(
         rows.find((row) => row.environment === 'live'),
         'live',
+      ),
+      reviewBlocker: subscriberReviewBlocker(
+        rows.find((row) => row.environment === 'live'),
       ),
       production: deploymentRuntime().context === 'production',
     },
@@ -851,19 +864,18 @@ export async function stripeAdminAction(
         !checks.connection && 'verify the TEST API connection',
         !checks.mappings && 'verify an enabled TEST price mapping',
         !checks.webhook && 'verify signed TEST webhook delivery',
-        (!subscriberReviewFields.safeParse(config.activationReviewDraft)
-          .success ||
-          config.activationReviewDraft?.account !== row.account_id) &&
-          'save the subscriber review for the validated Live account',
+        subscriberReviewBlocker(row),
         input.activationDecision !== 'approved' &&
           'explicitly approve Live activation',
         !selectedEvidence && 'select a TEST workspace',
         selectedEvidence &&
           !selectedEvidence.checkout &&
-          'verify linked TEST checkout, paid invoice and processed event',
+          `verify missing TEST evidence on the selected workspace (${selectedEvidence.missingCheckoutEvidence.join(', ')})`,
         selectedEvidence &&
           !selectedEvidence.access &&
-          'verify paid TEST access without a manual override',
+          (selectedEvidence.override
+            ? 'revoke the active manual override on the selected TEST workspace'
+            : 'verify paid TEST access on the selected workspace'),
         selectedEvidence &&
           !selectedEvidence.portal &&
           'verify the TEST portal return',

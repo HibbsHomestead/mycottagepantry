@@ -11,7 +11,7 @@ it('requires linked evidence, billed access, and a portal return on the same TES
       CREATE TABLE businesses(id uuid, business_name text, identity_owner text);
       CREATE TABLE workspace_billing(business_id uuid, plan_id text, source text, status text,
         paid_from timestamptz, paid_through timestamptz, entitlement_policy text, subscription_id text,
-        environment text, snapshot jsonb, last_reconciled_at timestamptz);
+        environment text, snapshot jsonb, last_reconciled_at timestamptz, updated_at timestamptz);
       CREATE TABLE stripe_checkouts(business_id uuid, subscription_id text, session_id text,
         environment text, status text, portal_launched_at timestamptz);
       CREATE TABLE stripe_events(id text, environment text, status text, object_id text, processed_at timestamptz);
@@ -20,7 +20,7 @@ it('requires linked evidence, billed access, and a portal return on the same TES
       INSERT INTO businesses VALUES ('00000000-0000-4000-8000-000000000001','Test Oven','owner');
       INSERT INTO workspace_billing SELECT id,'cottage-kitchen','stripe_test','paid_active',
         now(),now()+interval '3 days','legacy','sub_fixture','test',
-        jsonb_build_object('stripeSubscription',jsonb_build_object('paidInvoice','in_fixture')),now()
+        jsonb_build_object('stripeSubscription',jsonb_build_object('paidInvoice','in_fixture')),now(),now()
       FROM businesses;
       INSERT INTO stripe_checkouts SELECT id,'sub_fixture','cs_fixture','test','complete',now()-interval '1 hour' FROM businesses;
       INSERT INTO stripe_events VALUES ('evt_fixture','test','processed','in_fixture',now());
@@ -29,6 +29,7 @@ it('requires linked evidence, billed access, and a portal return on the same TES
     `)
     const client = db as unknown as AdminClient
     expect((await stripeTestEvidence(client)).candidates[0]).toMatchObject({
+      updatedAt: expect.any(Date),
       checkout: true,
       access: false,
       portal: false,

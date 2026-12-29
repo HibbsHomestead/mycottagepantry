@@ -5,7 +5,7 @@ export async function stripeTestEvidence(c: AdminClient) {
   const { rows } = await c.query(`
     SELECT b.id AS business_id,b.business_name,b.identity_owner,
       w.plan_id,w.source,w.status,w.paid_from,w.paid_through,w.entitlement_policy,
-      w.subscription_id,t.session_id,t.portal_launched_at,w.snapshot->>'testPortalOwnerRefresh' AS portal_refreshed_at,
+      w.subscription_id,w.updated_at,t.session_id,t.portal_launched_at,w.snapshot->>'testPortalOwnerRefresh' AS portal_refreshed_at,
       w.snapshot->'stripeSubscription'->>'paidInvoice' AS invoice_id,event.id AS event_id,to_jsonb(grant_record) AS manual_grant
     FROM workspace_billing w
     JOIN businesses b ON b.id=w.business_id
@@ -37,6 +37,12 @@ export async function stripeTestEvidence(c: AdminClient) {
       row.manual_grant,
       row.identity_owner,
     )
+    const missingCheckoutEvidence = [
+      !row.session_id && 'linked completed checkout',
+      !row.invoice_id && 'paid invoice',
+      !row.event_id && 'processed Stripe event',
+      !row.paid_through && 'paid-through date',
+    ].filter(Boolean)
     return {
       businessId: row.business_id,
       workspace: row.business_name,
@@ -45,10 +51,10 @@ export async function stripeTestEvidence(c: AdminClient) {
       invoice: row.invoice_id,
       event: row.event_id,
       paidThrough: row.paid_through,
+      updatedAt: row.updated_at,
       override: access.assigned,
-      checkout: Boolean(
-        row.session_id && row.invoice_id && row.event_id && row.paid_through,
-      ),
+      checkout: missingCheckoutEvidence.length === 0,
+      missingCheckoutEvidence,
       access: Boolean(
         !access.manualValid &&
         access.source === 'stripe_test' &&

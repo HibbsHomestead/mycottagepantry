@@ -70,3 +70,53 @@ it('offers approved Mercantile with six users, uses singular user and requires a
   )
   expect(api.mock.calls[0][1]).not.toHaveProperty('confirmation')
 })
+
+it('previews and confirms a revoke in place without requiring an expiration', async () => {
+  const user = userEvent.setup()
+  const onApplied = vi.fn().mockResolvedValue(undefined)
+  api
+    .mockReset()
+    .mockResolvedValueOnce({
+      confirmation: 'revoke-review',
+      preview: {
+        business: {
+          business_name: 'Test Oven',
+          id: 'test-oven',
+          identity_owner: 'owner',
+        },
+        current: { plan: 'bakers-bench', source: 'test' },
+        after: { plan: 'cottage-kitchen', source: 'stripe_test' },
+      },
+    })
+    .mockResolvedValueOnce({ applied: true })
+  render(
+    <AdminBusinessAccess
+      data={{
+        oven: { id: 'test-oven', identity_owner: 'owner' },
+        effective: { plan: 'bakers-bench', source: 'test' },
+        tierCatalog: [],
+        manualHistory: [],
+      }}
+      onApplied={onApplied}
+    />,
+  )
+  await user.selectOptions(screen.getByLabelText('Action'), 'revoke')
+  await user.type(screen.getByLabelText('Reason'), 'Use the paid TEST tier')
+  await user.click(
+    screen.getByRole('button', { name: 'Preview access change' }),
+  )
+  expect(api).toHaveBeenNthCalledWith(
+    1,
+    'action=business-access',
+    expect.objectContaining({ operation: 'revoke', expiresAt: null }),
+  )
+  await user.click(
+    await screen.findByRole('button', { name: 'Confirm access change' }),
+  )
+  expect(api).toHaveBeenNthCalledWith(
+    2,
+    'action=business-access',
+    expect.objectContaining({ confirmation: 'revoke-review' }),
+  )
+  expect(onApplied).toHaveBeenCalledOnce()
+})

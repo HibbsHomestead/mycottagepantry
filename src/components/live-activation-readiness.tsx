@@ -1,4 +1,14 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogClose,
+} from './ui/dialog'
+import { AdminBusinessAccess } from './admin-business-access'
+import { FormErrorNotice } from './form-error-notice'
 import type { AdminMetadata } from '@/lib/platform-admin-types'
 
 const reviewFields = {
@@ -13,11 +23,20 @@ const reviewFields = {
 type Props = {
   data: AdminMetadata
   busy: boolean
-  refresh: () => void
+  refresh: () => Promise<void>
+  refreshError: string
+  request: (query: string) => Promise<AdminMetadata>
   act: (operation: string, input: AdminMetadata) => Promise<boolean | undefined>
 }
 
-export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
+export function LiveActivationReadiness({
+  data,
+  busy,
+  refresh,
+  refreshError,
+  request,
+  act,
+}: Props) {
   const readiness = data.readiness || {}
   const live = data.rows?.find(
     (row: AdminMetadata) => row.environment === 'live',
@@ -25,6 +44,15 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
   const savedReview = live?.configuration?.activationReviewDraft
   const [draft, setDraft] = useState<Record<string, string> | null>(null)
   const [selected, setSelected] = useState('')
+  const [accessWorkspace, setAccessWorkspace] = useState<AdminMetadata | null>(
+    null,
+  )
+  const accessRequest = useRef(0)
+  const [accessData, setAccessData] = useState<{
+    detail: AdminMetadata
+    requestId: number
+  } | null>(null)
+  const [accessError, setAccessError] = useState('')
   const [decision, setDecision] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const review = draft ?? savedReview ?? { account: live?.account_id || '' }
@@ -35,6 +63,23 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
       (item: AdminMetadata) => item.businessId === readiness.preferred,
     ) ??
     candidates[0]
+  async function loadAccess(businessId: string) {
+    const requestId = ++accessRequest.current
+    setAccessData(null)
+    setAccessError('')
+    try {
+      const detail = await request(
+        `section=customers&id=${encodeURIComponent(businessId)}`,
+      )
+      if (requestId === accessRequest.current)
+        setAccessData({ detail, requestId })
+    } catch (error) {
+      if (requestId === accessRequest.current)
+        setAccessError((error as Error).message)
+    }
+  }
+  const formatDate = (value: string | undefined) =>
+    value ? new Date(value).toLocaleString() : 'Unavailable'
   const test = readiness.test || {}
   const testReady = test.connection && test.mappings && test.webhook
   const liveChecks = readiness.live || {}
@@ -44,7 +89,7 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
     liveChecks.webhook &&
     live?.configuration?.policy
   const reviewReady = Boolean(
-    savedReview && draft === null && savedReview.account === live?.account_id,
+    readiness.reviewBlocker === null && savedReview && draft === null,
   )
   const enabled =
     live?.checkout_enabled && live?.configuration?.liveCheckoutApprovedAt
@@ -81,6 +126,12 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
       </div>
       <div className="readiness-row">
         <h3>TEST checkout evidence · {status(evidence?.checkout)}</h3>
+        {!!evidence?.missingCheckoutEvidence?.length && (
+          <p>
+            Missing for this workspace:{' '}
+            {evidence.missingCheckoutEvidence.join(', ')}.
+          </p>
+        )}
         {candidates.length > 0 && (
           <label>
             TEST workspace
@@ -126,13 +177,72 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
         ) : (
           <p>Use a disposable Oven to start a TEST checkout.</p>
         )}
-        <a
-          href="https://mycottagepantry.com/oven/billing"
-          target="_blank"
-          rel="noreferrer"
+        <Dialog
+          onOpenChange={(open) => {
+            if (open && evidence) setSelected(evidence.businessId)
+          }}
         >
-          Open owner billing
-        </a>
+          <DialogTrigger asChild>
+            <button type="button" disabled={!evidence}>
+              Open owner billing
+            </button>
+          </DialogTrigger>
+          <DialogContent
+            className="admin-readiness-dialog"
+            showCloseButton={false}
+          >
+            <DialogTitle>TEST workspace billing</DialogTitle>
+            <DialogDescription>
+              {evidence?.workspace} · Read-only in the admin session. Only the
+              workspace owner can use owner billing controls.
+            </DialogDescription>
+            <dl className="stripe-checklist">
+              <div>
+                <dt>Tier</dt>
+                <dd>{evidence?.tier || 'Unavailable'}</dd>
+              </div>
+              <div>
+                <dt>Subscription ID</dt>
+                <dd>{evidence?.subscription || 'Unavailable'}</dd>
+              </div>
+              <div>
+                <dt>Stored paid invoice ID</dt>
+                <dd>{evidence?.invoice || 'Pending'}</dd>
+              </div>
+              <div>
+                <dt>Paid through</dt>
+                <dd>{formatDate(evidence?.paidThrough)}</dd>
+              </div>
+              <div>
+                <dt>Last updated</dt>
+                <dd>{formatDate(evidence?.updatedAt)}</dd>
+              </div>
+            </dl>
+            {evidence && !evidence.invoice && (
+              <p>
+                Paid invoice is pending because the TEST subscription snapshot
+                has no stored paid invoice ID. The snapshot does not record
+                which invoice validation check failed.
+              </p>
+            )}
+            <a
+              href="https://mycottagepantry.com/oven/billing"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open owner portal controls
+            </a>
+            <FormErrorNotice message={refreshError} />
+            <div className="admin-readiness-dialog-actions">
+              <button type="button" disabled={busy} onClick={refresh}>
+                Refresh readiness
+              </button>
+              <DialogClose asChild>
+                <button type="button">Close</button>
+              </DialogClose>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
       <div className="readiness-row">
         <h3>Billed access · {status(evidence?.access)}</h3>
@@ -141,15 +251,53 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
             ? `Manual override takes precedence: ${evidence.override}.`
             : 'A verified paid TEST tier must control access.'}
         </p>
-        <a
-          href={
-            evidence
-              ? `/admin?section=customers&id=${encodeURIComponent(evidence.businessId)}`
-              : '/admin?section=customers'
-          }
+        <Dialog
+          open={Boolean(accessWorkspace)}
+          onOpenChange={(open) => {
+            if (open && evidence) {
+              setAccessWorkspace(evidence)
+              setSelected(evidence.businessId)
+              void loadAccess(evidence.businessId)
+            } else if (!open) {
+              setAccessWorkspace(null)
+              accessRequest.current++
+              void refresh()
+            }
+          }}
         >
-          Manage workspace access
-        </a>
+          <DialogTrigger asChild>
+            <button type="button" disabled={!evidence}>
+              Manage workspace access
+            </button>
+          </DialogTrigger>
+          <DialogContent
+            className="admin-readiness-dialog"
+            showCloseButton={false}
+          >
+            <DialogTitle>TEST workspace access</DialogTitle>
+            <DialogDescription>
+              {accessWorkspace?.workspace} · {accessWorkspace?.businessId}
+            </DialogDescription>
+            {accessData ? (
+              <AdminBusinessAccess
+                data={accessData.detail}
+                onApplied={async () => {
+                  await refresh()
+                  if (accessData.requestId === accessRequest.current)
+                    await loadAccess(accessData.detail.oven.id)
+                }}
+              />
+            ) : accessError ? (
+              <FormErrorNotice message={accessError} />
+            ) : (
+              <p role="status">Loading workspace access…</p>
+            )}
+            <FormErrorNotice message={refreshError} />
+            <DialogClose asChild>
+              <button type="button">Close</button>
+            </DialogClose>
+          </DialogContent>
+        </Dialog>
       </div>
       <div className="readiness-row">
         <h3>Portal return reconciliation · {status(evidence?.portal)}</h3>
@@ -178,6 +326,7 @@ export function LiveActivationReadiness({ data, busy, refresh, act }: Props) {
         <h3>
           Existing subscriber review · {reviewReady ? 'Saved' : 'Pending'}
         </h3>
+        {readiness.reviewBlocker && <p>Please {readiness.reviewBlocker}.</p>}
         {Object.entries(reviewFields).map(([field, label]) => (
           <label key={field}>
             {label}

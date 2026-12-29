@@ -248,3 +248,29 @@ it('keeps the saved paid choice while allowing business setup without unpublishe
   ).toBeEnabled()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
+
+it('uses the saved signup business name when creating the Free oven without asking again', async () => {
+  api.resume.mockResolvedValue({
+    planId: 'free',
+    name: 'Free',
+    monthlyUsd: 0,
+    businessName: 'Test Oven',
+  })
+  api.account.access = { status: 'no_workspace', privateTest: false }
+  api.request.mockResolvedValue({})
+  render(<OnboardingPage />)
+  expect(await screen.findByText('Test Oven')).toBeVisible()
+  expect(
+    screen.queryByLabelText('Business/display name'),
+  ).not.toBeInTheDocument()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Create your business' }),
+  )
+  expect(api.request).toHaveBeenCalledWith(
+    'free',
+    expect.objectContaining({
+      action: 'createFreeWorkspace',
+      profile: expect.objectContaining({ name: 'Test Oven' }),
+    }),
+  )
+})

@@ -40,7 +40,7 @@ export function FreeWorkspaceSetup({
     if (lock.current || (consentRequired && !accepted) || !ready) return
     const fields = new FormData(event.currentTarget)
     const profile = businessProfile.safeParse({
-      name: String(fields.get('name')),
+      name: selection?.businessName || String(fields.get('name')),
       country: String(fields.get('country')),
       timezone: String(fields.get('timezone')),
       currency: 'USD',
@@ -170,25 +170,33 @@ export function FreeWorkspaceSetup({
             </p>
           )}
           <SubmissionForm onSubmit={submit} className="registration-form">
-            <label>
-              Business/display name
-              <input
-                name="name"
-                autoComplete="organization"
-                minLength={2}
-                maxLength={120}
-                required
-                disabled={busy}
-                aria-invalid={!!fieldErrors.name}
-                aria-describedby={
-                  fieldErrors.name ? 'setup-name-error' : undefined
-                }
-              />
-            </label>
-            {fieldErrors.name && (
-              <span id="setup-name-error" role="alert">
-                Enter a business name of 2–120 characters.
-              </span>
+            {selection?.businessName ? (
+              <p>
+                Business name: <strong>{selection.businessName}</strong>
+              </p>
+            ) : (
+              <>
+                <label>
+                  Business/display name
+                  <input
+                    name="name"
+                    autoComplete="organization"
+                    minLength={2}
+                    maxLength={120}
+                    required
+                    disabled={busy}
+                    aria-invalid={!!fieldErrors.name}
+                    aria-describedby={
+                      fieldErrors.name ? 'setup-name-error' : undefined
+                    }
+                  />
+                </label>
+                {fieldErrors.name && (
+                  <span id="setup-name-error" role="alert">
+                    Enter a business name of 2–120 characters.
+                  </span>
+                )}
+              </>
             )}
             <label>
               Country code

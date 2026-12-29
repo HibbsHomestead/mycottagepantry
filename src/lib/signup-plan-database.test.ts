@@ -12,6 +12,8 @@ const runtime = vi.hoisted(() => ({
     confirmedAt?: string
     roles: string[]
     signupIntentId?: string
+    signupBusinessName?: string
+    signupReturnTo?: string
   } | null,
 }))
 vi.mock('@netlify/database', () => ({
@@ -168,9 +170,15 @@ it('resumes after verification in another browser, retains later choices and nev
     confirmedAt: '2026-01-01',
     roles: [],
     signupIntentId: prepared.intentId,
+    signupBusinessName: 'Test Oven',
+    signupReturnTo: '/oven#Pantry',
   }
   const resumed = await (await request({ action: 'resume' })).json()
-  expect(resumed.selection.planId).toBe('cottage-mercantile')
+  expect(resumed.selection).toMatchObject({
+    planId: 'cottage-mercantile',
+    businessName: 'Test Oven',
+    returnTo: '/oven#Pantry',
+  })
   const changed = await (
     await request({ action: 'resume', planId: 'cottage-kitchen' })
   ).json()

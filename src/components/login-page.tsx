@@ -62,7 +62,9 @@ export function LoginPage() {
       try {
         const value = await readAccountAccess(reference.current)
         setAccess(value)
-        const returnTo = new URLSearchParams(location.search).get('returnTo')
+        const requestedReturn = new URLSearchParams(location.search).get(
+          'returnTo',
+        )
         let selection = null
         try {
           // A signup preference never participates in existing-business login.
@@ -76,6 +78,7 @@ export function LoginPage() {
         }
         if (['workspace', 'workspace_selection'].includes(value.status))
           record('pending_plan', 'ignored_for_existing_membership')
+        const returnTo = requestedReturn || selection?.returnTo
         const destination = accessDestination(value, 'login', returnTo)
         if (destination) {
           record('redirect', new URL(destination, location.origin).pathname)

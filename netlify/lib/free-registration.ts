@@ -70,7 +70,7 @@ export async function createFreeWorkspace(
       id,
       actor.id,
       'Owner',
-      JSON.stringify({ name: actor.email }),
+      JSON.stringify({ name: actor.signupFullName || actor.email }),
     ],
   )
   await client.query(

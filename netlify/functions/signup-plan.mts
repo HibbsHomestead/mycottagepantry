@@ -76,6 +76,11 @@ export default async (request: Request, context: Context) => {
             input.planId,
             signupIntentCookie(request),
           )
+    if (actor && result.selection) {
+      if (actor.signupBusinessName)
+        result.selection.businessName = actor.signupBusinessName
+      if (actor.signupReturnTo) result.selection.returnTo = actor.signupReturnTo
+    }
     await client.query('COMMIT')
     return Response.json(result, {
       headers: {
