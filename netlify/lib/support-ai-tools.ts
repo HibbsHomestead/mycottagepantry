@@ -1,3 +1,4 @@
+import { hasLegacyOvenPermission } from './oven-authorization'
 import { correctionList, proposeTimezone } from './support-corrections'
 import { admin } from '@netlify/identity'
 import { selectedWorkspace } from './verified-session'
@@ -178,7 +179,7 @@ export function assistantTools(
               input,
             )
           } else if (name === 'inspect_timezone') {
-            if (staff || role !== 'Owner')
+            if (staff || !hasLegacyOvenPermission(role, 'ownerOnly'))
               throw new SupportError(
                 403,
                 'Only the business Owner can inspect settings for correction.',
@@ -211,12 +212,12 @@ export function assistantTools(
             result = await businessStatus(
               c,
               business,
-              staff || ['Owner', 'Manager'].includes(role || ''),
+              staff || hasLegacyOvenPermission(role, 'workspaceManagement'),
             )
           } else if (name === 'troubleshoot') {
             const receiptAllowed =
               staff ||
-              ['Owner', 'Manager', 'Read-only Accountant'].includes(role || '')
+              hasLegacyOvenPermission(role, 'workspaceFinanceRead')
             const receipts = receiptAllowed
               ? (
                   await c.query(

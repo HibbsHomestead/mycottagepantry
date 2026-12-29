@@ -1,3 +1,4 @@
+import { hasLegacyOvenPermission } from './oven-authorization'
 import { z } from 'zod'
 import { createHash } from 'node:crypto'
 import {
@@ -99,7 +100,7 @@ export async function handleGroceryList(
       { serverTime: Date.now(), ...data },
       { status, headers: { 'Cache-Control': 'private, no-store' } },
     )
-  if (!['Owner', 'Manager', 'Production Staff'].includes(role))
+  if (!hasLegacyOvenPermission(role, 'groceryPrep'))
     return response(
       { error: 'Your oven role does not have access to Grocery & Prep.' },
       403,
