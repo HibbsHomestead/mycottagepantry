@@ -68,7 +68,7 @@ const sections = [
       'A recipe makes four loaves. Link it to your existing single-loaf product and review the output-to-selling-unit relationship.',
     note: 'Source formats vary. Review every import; some pages need pasted text or manual entry. Automatic PDF and image reading are unavailable.',
     image: 'recipes',
-    alt: 'Current Recipes & Designs list showing demonstration white bread and other recipes with batch and per-unit costs',
+    alt: 'White bread recipe detail with demonstration ingredients and per-loaf cost',
     availability: [
       { label: 'Recipes & links', feature: 'productPricing' },
       { label: 'Reviewed import', feature: 'recipeImport' },
@@ -90,7 +90,7 @@ const sections = [
       'Plan two batches of the four-loaf recipe. Planning leaves stock unchanged; completing the run records actual usage and output.',
     note: 'Review every required item and conversion before completion. Batch workflows mixing tracked and untracked stock are still under review. Advanced multi-batch planning is not available.',
     image: 'production',
-    alt: 'Current Production Runs showing demonstration batch history, planned batches and ingredient stock checks',
+    alt: 'Production Kanban with sample cards in Planned, Ingredients and Made, alongside the Done column',
     availability: [{ label: 'Individual batches', feature: 'production' }],
   },
   {
@@ -131,7 +131,7 @@ const sections = [
       'Record the loaves sold and the market fee. Review those records and export the relevant tax-period information.',
     note: 'Reports reflect the records entered and their calculation basis; not every report has date filtering. Tax exports do not file returns. Live sales sync and bank synchronization are unavailable.',
     image: 'finances',
-    alt: 'Actual Finance Tax Center with demonstration records, date-range selection and CSV report export',
+    alt: 'Finance Register with a demonstration market sale and stall fee',
     availability: [
       { label: 'Financial records & reports', feature: 'finance' },
     ],
@@ -211,13 +211,13 @@ function FeatureScreenshot({
       <source
         media="(max-width: 780px)"
         srcSet={`/screenshots/features-${image}-mobile.webp`}
-        width="390"
-        height="693"
+        width="1440"
+        height="960"
       />
       <img
         src={`/screenshots/features-${image}.webp`}
-        width="1000"
-        height="750"
+        width="2880"
+        height="1920"
         alt={alt}
         loading={lazy ? 'lazy' : 'eager'}
       />

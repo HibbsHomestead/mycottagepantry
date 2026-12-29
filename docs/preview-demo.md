@@ -33,3 +33,27 @@ The targeted Vitest suites passed 54 tests using real API handlers and a disposa
 Three Playwright browser tests passed for the actual login/app components: public credential entry and reset, stale-session Try demo, and embedded-cookie failure with the new-tab fallback. These browser tests used controlled API responses and do not establish hosted integration success.
 
 Local real-function checks returned enabled status and an inactive session successfully; demo provisioning returned 503 because the runtime lacked a database binding. Hosted top-level/embedded cookie behavior and end-to-end live database provisioning still need verification after preview configuration/deployment. Typechecking reported three existing `descriptionBusinessIds` type errors in the support administration component, unrelated to demo files. No build command was run.
+
+## Private screenshot profile
+
+Screenshot sessions are separate from the public preview demo. They work only on a Netlify Deploy Preview and expire after 30 minutes. The first workspace read seeds a synthetic Sample Bakery with planned production cards, a sample purchase order, label designs and balanced sample register entries. The profile is read-only through the workspace API. A new reset retires only the screenshot session in the current browser. The existing bounded demo cleanup handles expired data. There is no customer Orders screen to capture yet.
+
+To open the hosted screenshot oven, use the preview's existing `/admin` page in a separate browser profile. Sign in as a platform administrator and complete verification. In that same tab, make the following same-origin request from the developer console. Repeat it to reset the fixture.
+
+```js
+const response = await fetch('/api/screenshot-oven', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-CP-Admin': '1' },
+  body: '{}',
+})
+if (!response.ok) throw new Error('Screenshot oven unavailable (' + response.status + ')')
+location.assign('/oven')
+```
+
+The endpoint issues an HttpOnly cookie scoped to the preview host. It returns no credentials in the response body. Choose Leave demo when finished, or let the session expire. The endpoint requires recent verification for every reset. Local Identity sessions are unnecessary for capture.
+
+For repeatable Features assets, start Netlify Dev on port 8889 and run the Playwright spec below. Set Playwright's Chromium executable to an installed compatible version if necessary. It opens a fresh browser context, injects a fixed-date synthetic dataset, blocks outside requests and stages files before publishing them to the chosen output directory. Both desktop and mobile asset variants come from the same 1440 × 960 viewport. The mobile asset is a smaller rendition of the same complete panel. Review the output before copying it into `public/screenshots`.
+
+```sh
+MARKETING_CAPTURE_DIR=/tmp/cottage-marketing npx playwright test tests/marketing-capture.spec.ts
+```

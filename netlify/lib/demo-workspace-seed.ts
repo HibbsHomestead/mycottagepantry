@@ -8,9 +8,9 @@ import {
 import { blankLabel, newElement } from '../../src/lib/label-studio'
 
 /** Server-only fixture. Never mixed into an Identity-owned business. */
-export function demoWorkspaceSeed(): Workspace {
+export function demoWorkspaceSeed(screenshot = false, date?: string): Workspace {
   const seed = demoData()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = date ?? new Date().toISOString().slice(0, 10)
   seed.settings = [
     {
       ...seed.settings[0],
@@ -462,5 +462,50 @@ export function demoWorkspaceSeed(): Workspace {
     label('demo-reusable', 'Reusable market label'),
     preserved,
   ]
+  if (screenshot) {
+    seed.settings[0].name = 'Sample Bakery'
+    seed.settings[0].currentPantryView = 'table'
+    seed.batches = [{
+      id: 'sample-market-run',
+      name: 'Weekend market bake',
+      productId: 'loaf',
+      date: today,
+      status: 'draft',
+      productionVersion: 2,
+      lines: seed.products.filter((product) => product.workflow === 'food').slice(0, 3)
+        .map((product, index) => ({
+          id: `sample-run-line-${index}`,
+          name: product.name,
+          productId: product.id,
+          recipeId: product.recipeId,
+          quantity: [18, 24, 12][index],
+          boardStage: ['planned', 'ingredients', 'made'][index],
+          ...(index === 2 ? { output: 12 } : {}),
+        })),
+    }]
+    const sale = seed.sales.find((item) => item.amount > 35) ?? seed.sales[0]
+    const expense = seed.expenses[0]
+    seed.journals = [{
+      id: 'sample-01-market-sale-journal',
+      sourceId: sale.id,
+      name: 'Market sale',
+      date: today,
+      status: 'posted',
+      lines: [
+        { account: 'Cash', debit: sale.amount, credit: 0 },
+        { account: 'Sales revenue', debit: 0, credit: sale.amount },
+      ],
+    }, {
+      id: 'sample-02-market-expense-journal',
+      sourceId: expense.id,
+      name: 'Market stall fee',
+      date: today,
+      status: 'posted',
+      lines: [
+        { account: 'Market fees', debit: expense.amount, credit: 0 },
+        { account: 'Cash', debit: 0, credit: expense.amount },
+      ],
+    }]
+  }
   return seed
 }

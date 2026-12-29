@@ -1,7 +1,7 @@
 import { labelFontMetrics } from '../../src/lib/label-font-metrics'
 import { handleAssortmentLabel } from '../lib/assortment-label-handler'
 import { squareSalesAction } from '../lib/square-sales-import'
-import { demoBusiness, demoRequested, demoWorkspaceBlocked, demoUnavailable } from '../lib/demo-session'
+import { demoBusiness, demoRequested, demoWorkspaceBlocked, demoUnavailable, screenshotDemoRequested } from '../lib/demo-session'
 import { demoWorkspaceSeed } from '../lib/demo-workspace-seed'
 import { handleBakingConverter } from '../lib/baking-converter-handler'
 import { supportedPrepYieldUnit } from '../../src/lib/prep-yield'
@@ -302,6 +302,7 @@ export default async (req: Request, context: Context) => {
         { status: 403 },
       )
   }
+  if (screenshotDemoRequested(req) && req.method !== 'GET') return demoUnavailable()
   if (demoRequested(req) && await demoWorkspaceBlocked(req)) return demoUnavailable()
   const suppliedSaveTrace = req.headers.get('X-Ingredient-Save-Trace') || ''
   const saveTrace = /^[a-f0-9-]{36}$/i.test(suppliedSaveTrace)
@@ -375,7 +376,7 @@ export default async (req: Request, context: Context) => {
     const sandbox = await demoBusiness(client, req)
     const user = sandbox
       ? { id: `demo-${sandbox.id}`, email: '', confirmedAt: new Date().toISOString(), roles: [] }
-      : await verifiedSession(req)
+      : screenshotDemoRequested(req) ? null : await verifiedSession(req)
     if (!user) {
       await client.query('ROLLBACK')
       return Response.json(
@@ -1357,9 +1358,10 @@ export default async (req: Request, context: Context) => {
     if (sandbox && !state.settings.length) {
       // Provision once under the workspace lock, in the same transaction. A
       // failed seed rolls back completely; normal page loads never reseed it.
-      Object.assign(state, demoWorkspaceSeed())
+      Object.assign(state, demoWorkspaceSeed(screenshotDemoRequested(req)))
       for (const table of ['settings', 'units', 'vendors', 'ingredients', 'recipes',
-        'products', 'ledger', 'batches', 'sales', 'orders', 'expenses', 'activity', 'label_templates']) {
+        'products', 'ledger', 'batches', 'sales', 'orders', 'expenses', 'activity', 'label_templates',
+        ...(screenshotDemoRequested(req) ? ['journals'] : [])]) {
         for (const item of state[table] || []) await save(table, item, true)
       }
     }
