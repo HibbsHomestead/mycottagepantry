@@ -1,3 +1,4 @@
+import { AdminError } from './platform-admin-core'
 import { createHmac, timingSafeEqual, hkdfSync } from 'node:crypto'
 import { getDatabase } from '@netlify/database'
 import type { AdminClient } from './platform-admin-core'
@@ -76,7 +77,7 @@ export async function reconcileStripeTestBatch(c: AdminClient) {
     failed = 0
   const events = (
     await c.query(
-      "SELECT * FROM stripe_events WHERE environment='test' AND status IN ('pending','failed') ORDER BY attempts,received_at LIMIT 5 FOR UPDATE SKIP LOCKED",
+      "SELECT * FROM stripe_events WHERE environment='test' AND status IN ('pending','failed') AND error_code IS DISTINCT FROM 'UNLINKED_SUBSCRIPTION' ORDER BY attempts,received_at LIMIT 5 FOR UPDATE SKIP LOCKED",
     )
   ).rows
   for (const event of events) {
@@ -85,11 +86,16 @@ export async function reconcileStripeTestBatch(c: AdminClient) {
       await processStripeEvent(c, event)
       processed++
       await c.query('RELEASE SAVEPOINT stripe_retry')
-    } catch {
+    } catch (error) {
       await c.query('ROLLBACK TO SAVEPOINT stripe_retry')
       await c.query(
-        "UPDATE stripe_events SET status='failed',attempts=attempts+1,error_code='RECONCILIATION_REQUIRED' WHERE id=$1",
-        [event.id],
+        "UPDATE stripe_events SET status='failed',attempts=attempts+1,error_code=$2 WHERE id=$1",
+        [
+          event.id,
+          error instanceof AdminError && error.code === 'UNLINKED_SUBSCRIPTION'
+            ? error.code
+            : 'RECONCILIATION_REQUIRED',
+        ],
       )
       await c.query('RELEASE SAVEPOINT stripe_retry')
       failed++

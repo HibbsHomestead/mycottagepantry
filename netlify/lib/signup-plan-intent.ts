@@ -42,8 +42,16 @@ function details(planId: unknown) {
 export async function prepareSignupIntent(
   client: RegistrationClient,
   planId: string,
+  cookieId?: string,
 ) {
   const selection = details(planId)
+  if (cookieId) {
+    const { rows } = await client.query(
+      'SELECT id FROM signup_plan_intents WHERE id=$1 AND identity_id IS NULL AND plan_id=$2 AND expires_at>now() FOR UPDATE',
+      [cookieId, selection.planId],
+    )
+    if (rows[0]) return { intentId: rows[0].id, selection }
+  }
   const id = randomUUID()
   await client.query(
     "INSERT INTO signup_plan_intents(id,plan_id,expires_at) VALUES($1,$2,now()+interval '30 days')",

@@ -493,28 +493,22 @@ it('clears confirmations and restores the correct saved portal when switching en
     'APPROVE POLICIES',
   )
   await user.selectOptions(screen.getByLabelText('Environment'), 'live')
-  expect(screen.getByLabelText('LIVE checkout confirmation')).toHaveValue('')
+  expect(screen.getByLabelText('Type ENABLE LIVE CHECKOUT')).toHaveValue('')
   expect(
-    screen.getByLabelText('Existing subscriber review and activation decision'),
-  ).toHaveAccessibleDescription(/In Stripe, switch to LIVE/)
-  expect(
-    screen.getByText(/If you confirmed there are no existing subscribers/),
-  ).toHaveTextContent('If records exist, describe them')
+    screen.getByRole('heading', { name: 'Live activation readiness' }),
+  ).toBeVisible()
   expect(screen.getByLabelText('Policy approval confirmation')).toHaveValue('')
   expect(
     screen.getByLabelText('Reviewed Stripe portal configuration ID'),
   ).toHaveValue('bpc_livefixture')
   await user.type(
-    screen.getByLabelText('Existing subscriber review and activation decision'),
+    screen.getByLabelText('Findings and how existing billing is preserved'),
     'ENABLE LIVE CHECKOUT',
   )
-  await user.click(
-    screen.getByRole('button', { name: 'Confirm checkout activation' }),
-  )
+  expect(
+    screen.getByRole('button', { name: 'Enable Live checkout' }),
+  ).toBeDisabled()
   expect(request).not.toHaveBeenCalled()
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'in LIVE checkout confirmation',
-  )
   await user.selectOptions(screen.getByLabelText('Environment'), 'test')
   expect(
     screen.getByLabelText('Reviewed Stripe portal configuration ID'),

@@ -61,13 +61,20 @@ async function connectionDatabase() {
       configuration jsonb DEFAULT '{}', updated_at timestamptz DEFAULT NOW()
     );
     CREATE TABLE stripe_events (
-      id text, environment text, kind text, status text, attempts int,
+      id text, environment text, kind text, status text, attempts int, object_id text,
       error_code text, received_at timestamptz, processed_at timestamptz
     );
     CREATE TABLE stripe_checkouts (
+      business_id uuid, session_id text, status text,
       environment text, subscription_id text, access_verified_at timestamptz,
       portal_launched_at timestamptz, reconciled_at timestamptz
     );
+    CREATE TABLE businesses (id uuid, business_name text, identity_owner text);
+    CREATE TABLE workspace_billing (business_id uuid, plan_id text, source text,
+      status text, paid_from timestamptz, paid_through timestamptz, entitlement_policy text,
+      subscription_id text, environment text, snapshot jsonb, last_reconciled_at timestamptz);
+    CREATE TABLE complimentary_grants (id int, business_id uuid, plan_id text, operation text,
+      grant_source text, owner_identity text, created_at timestamptz, expires_at timestamptz);
   `)
   return {
     db,

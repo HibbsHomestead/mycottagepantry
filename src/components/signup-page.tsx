@@ -48,14 +48,16 @@ export function SignupPage() {
     const fields = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
+    let stage: 'plan' | 'identity' = 'plan'
     try {
-      const identity = await import('@netlify/identity')
       const intent = await signupPlanRequest({
         action: 'prepare',
         planId: plan,
       })
       if (!intent.intentId)
         throw new Error('Plan selection was not saved. Please retry.')
+      stage = 'identity'
+      const identity = await import('@netlify/identity')
       const user = await identity.signup(
         String(fields.get('email')),
         String(fields.get('password')),
@@ -66,9 +68,13 @@ export function SignupPage() {
     } catch (failure) {
       const status = (failure as { status?: number }).status
       setError(
-        status === 400 || status === 409 || status === 422
-          ? 'Account creation was not completed. If you already have an account, log in or recover it. Otherwise check your email and use a password of at least eight characters.'
-          : 'Account creation is temporarily unavailable. Please try again; no oven or subscription was created.',
+        stage === 'plan'
+          ? 'We could not save your plan choice. Wait a moment and select Continue again. Account creation has not started.'
+          : status === 400 || status === 409 || status === 422
+            ? 'Check your email and password. If you already registered, check for a verification email or use Log in to recover access.'
+            : status === 429
+              ? 'Too many account attempts. Wait before trying again and check your inbox for a verification email.'
+              : 'We could not confirm account creation. Check your inbox for a verification email first. If you received one, follow it. Otherwise try Log in or retry with the same email.',
       )
     } finally {
       setBusy(false)

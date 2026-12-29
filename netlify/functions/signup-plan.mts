@@ -65,7 +65,11 @@ export default async (request: Request, context: Context) => {
       )
     const result =
       input.action === 'prepare'
-        ? await prepareSignupIntent(client, input.planId)
+        ? await prepareSignupIntent(
+            client,
+            input.planId,
+            signupIntentCookie(request),
+          )
         : await resumeSignupIntent(
             client,
             actor!,
@@ -84,10 +88,17 @@ export default async (request: Request, context: Context) => {
       },
     })
   } catch (error) {
-    if (client) await client.query('ROLLBACK')
+    if (client) await client.query('ROLLBACK').catch(() => undefined)
     const invalid = error instanceof ZodError || error instanceof SyntaxError
     const known =
       error instanceof RegistrationError || error instanceof SessionError
+    if (!known && !invalid) {
+      const code = (error as { code?: unknown } | null)?.code
+      console.error('Signup plan request failed', {
+        sqlState:
+          typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : null,
+      })
+    }
     return Response.json(
       {
         code: known

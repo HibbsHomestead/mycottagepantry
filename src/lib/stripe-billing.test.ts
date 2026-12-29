@@ -178,7 +178,7 @@ it('launches the reviewed portal for the verified owner customer and records ret
       expect(body.get('customer')).toBe('cus_fixture')
       expect(body.get('configuration')).toBe('bpc_fixture')
       expect(body.get('return_url')).toBe(
-        'https://mycottagepantry.com/oven/billing?checkout=verifying',
+        'https://mycottagepantry.com/oven/billing?portal=return',
       )
       return Response.json({
         url: 'https://billing.stripe.com/p/session/fixture',
@@ -359,7 +359,17 @@ function activationFixture(environment: 'test' | 'live' = 'test') {
 it('requires activation confirmation even if its phrase appears in the subscriber review', async () => {
   const { row, query, activate } = activationFixture()
   await expect(
-    activate({ confirmation: '', subscriberReview: 'ENABLE TEST CHECKOUT' }),
+    activate({
+      confirmation: '',
+      subscriberReview: {
+        date: '2026-12-29',
+        account: 'acct_fixture',
+        statuses: 'all',
+        unfinished: 'none',
+        providers: 'none',
+        findings: 'ENABLE TEST CHECKOUT',
+      },
+    }),
   ).rejects.toMatchObject({
     code: 'CONFIRMATION_REQUIRED',
     message: expect.stringContaining('in TEST checkout confirmation'),
@@ -451,8 +461,7 @@ it('keeps LIVE blocked without TEST payment, access and portal evidence even wit
   const { row, activate } = activationFixture('live')
   await expect(
     activate({
-      subscriberReview:
-        'Existing subscriber records reviewed; approve live activation.',
+      activationDecision: 'approved',
     }),
   ).rejects.toMatchObject({ code: 'CUTOVER_REVIEW_REQUIRED' })
   expect(row.checkout_enabled).toBe(false)

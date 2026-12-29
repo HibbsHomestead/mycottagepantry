@@ -1,3 +1,4 @@
+import { stripeTestEvidence } from './stripe-readiness'
 import {
   approvedLiveStripePrice,
   liveStripeAccount,
@@ -427,11 +428,42 @@ export async function validatedPrice(
   if (issue) throw new AdminError(409, 'PRICE_INVALID', issue)
   return price
 }
-export async function stripeAdminView(c: AdminClient) {
+function stripeReadinessChecks(
+  row: AdminMetadata | undefined,
+  environment: StripeEnvironment,
+) {
+  return {
+    connection: Boolean(
+      row?.validated_at && row?.account_id && !row.configuration?.apiError,
+    ),
+    mappings: launchPricing.plans.some(
+      (plan) =>
+        stripeTierPurchasable(plan.id, environment) &&
+        stripePurchaseMapping(row, plan.id, environment)?.purchase,
+    ),
+    webhook: stripePurchaseWebhookReady(row, environment),
+  }
+}
+
+const subscriberReviewFields = z
+  .object({
+    date: z.iso.date(),
+    account: z
+      .string()
+      .trim()
+      .regex(/^acct_[A-Za-z0-9]+$/),
+    statuses: z.string().trim().min(1).max(250),
+    unfinished: z.string().trim().min(1).max(250),
+    providers: z.string().trim().min(1).max(250),
+    findings: z.string().trim().min(1).max(800),
+  })
+  .strict()
+
+export async function stripeAdminView(c: AdminClient, readOnly = false) {
   const encryptionStatus = stripeEncryptionStatus()
   const connectionErrors: Partial<Record<StripeEnvironment, string>> = {}
   // A rejected TEST credential must not hide the LIVE account (or vice versa).
-  for (const environment of ['test', 'live'] as const) {
+  for (const environment of readOnly ? [] : (['test', 'live'] as const)) {
     await c.query('SAVEPOINT stripe_connection_status')
     try {
       await stripeSettings(c, environment)
@@ -461,6 +493,18 @@ export async function stripeAdminView(c: AdminClient) {
     connectionErrors,
     events,
     evidence,
+    readiness: {
+      ...(await stripeTestEvidence(c)),
+      test: stripeReadinessChecks(
+        rows.find((row) => row.environment === 'test'),
+        'test',
+      ),
+      live: stripeReadinessChecks(
+        rows.find((row) => row.environment === 'live'),
+        'live',
+      ),
+      production: deploymentRuntime().context === 'production',
+    },
     encryptionReady: encryptionStatus.ready,
     encryptionStatus,
     apiVersion: stripeApiVersion,
@@ -539,7 +583,11 @@ export async function stripeAdminAction(
       'Verified platform administrator access is required.',
     )
   await c.query("SELECT set_config('app.billing_worker','true',true)")
-  if (request.method === 'GET') return stripeAdminView(c)
+  if (request.method === 'GET')
+    return stripeAdminView(
+      c,
+      new URL(request.url).searchParams.get('readiness') === '1',
+    )
   if (request.method !== 'POST')
     throw new AdminError(405, 'POST_REQUIRED', 'Use POST.')
   const input = z
@@ -552,6 +600,7 @@ export async function stripeAdminAction(
         'test',
         'map',
         'policy',
+        'review',
         'enable',
         'disable',
         'disconnect',
@@ -563,7 +612,9 @@ export async function stripeAdminAction(
       price: z.string().max(100).optional(),
       purchase: z.boolean().optional(),
       confirmation: z.string().max(200).optional(),
-      subscriberReview: z.string().trim().max(2000).optional(),
+      subscriberReview: subscriberReviewFields.optional(),
+      activationDecision: z.enum(['deferred', 'approved']).optional(),
+      evidenceBusiness: z.uuid().optional(),
       portalConfiguration: z.string().max(100).optional(),
       eventId: z.string().max(100).optional(),
     })
@@ -585,7 +636,25 @@ export async function stripeAdminAction(
         ).rows[0]
       : await stripeSettings(c, e, true),
     config = row.configuration || {}
-  if (input.operation === 'setup') {
+  if (input.operation === 'review') {
+    if (
+      e !== 'live' ||
+      row.checkout_enabled ||
+      !input.subscriberReview ||
+      input.subscriberReview.account !== row.account_id
+    )
+      throw new AdminError(
+        409,
+        'SUBSCRIBER_REVIEW_REQUIRED',
+        'Complete the subscriber review for the validated Live account.',
+      )
+    config.activationReviewDraft = input.subscriberReview
+    config.activationDecision = 'deferred'
+    await c.query(
+      'UPDATE stripe_provider_settings SET configuration=$2 WHERE environment=$1',
+      [e, config],
+    )
+  } else if (input.operation === 'setup') {
     const { setupStripeBilling } = await import('./stripe-setup')
     // A newly saved key deliberately clears validation. Setup validates it here
     // rather than requiring a separate UI action to unlock setup.
@@ -766,26 +835,49 @@ export async function stripeAdminAction(
         `${e.toUpperCase()} checkout remains disabled. Complete: ${missing.join('; ')}.`,
       )
     if (e === 'live') {
-      const test = (
+      const testRow = (
         await c.query(
-          "SELECT count(*) FILTER(WHERE subscription_id IS NOT NULL)>0 AS checkout,count(*) FILTER(WHERE access_verified_at IS NOT NULL)>0 AS access,count(*) FILTER(WHERE portal_launched_at IS NOT NULL AND reconciled_at>portal_launched_at)>0 AS portal FROM stripe_checkouts WHERE environment='test'",
+          "SELECT environment,account_id,validated_at,webhook_verified_at,configuration FROM stripe_provider_settings WHERE environment='test' FOR SHARE",
         )
       ).rows[0]
-      if (
-        deploymentRuntime().context !== 'production' ||
-        !input.subscriberReview ||
-        input.subscriberReview.length < 20 ||
-        !test.checkout ||
-        !test.access ||
-        !test.portal
+      const checks = stripeReadinessChecks(testRow, 'test')
+      const evidence = await stripeTestEvidence(c)
+      const selectedEvidence = evidence.candidates.find(
+        (item) => item.businessId === input.evidenceBusiness,
       )
+      const blockers = [
+        deploymentRuntime().context !== 'production' &&
+          'use the production admin site',
+        !checks.connection && 'verify the TEST API connection',
+        !checks.mappings && 'verify an enabled TEST price mapping',
+        !checks.webhook && 'verify signed TEST webhook delivery',
+        (!subscriberReviewFields.safeParse(config.activationReviewDraft)
+          .success ||
+          config.activationReviewDraft?.account !== row.account_id) &&
+          'save the subscriber review for the validated Live account',
+        input.activationDecision !== 'approved' &&
+          'explicitly approve Live activation',
+        !selectedEvidence && 'select a TEST workspace',
+        selectedEvidence &&
+          !selectedEvidence.checkout &&
+          'verify linked TEST checkout, paid invoice and processed event',
+        selectedEvidence &&
+          !selectedEvidence.access &&
+          'verify paid TEST access without a manual override',
+        selectedEvidence &&
+          !selectedEvidence.portal &&
+          'verify the TEST portal return',
+      ].filter(Boolean)
+      if (blockers.length)
         throw new AdminError(
           409,
           'CUTOVER_REVIEW_REQUIRED',
-          'Complete test checkout, access and portal evidence; review existing subscriber records and record the activation decision on production before activation.',
+          `Live checkout remains disabled. Complete: ${blockers.join('; ')}.`,
         )
       await assertReviewedLiveStripeDestination(row, e)
-      config.subscriberReview = input.subscriberReview
+      config.subscriberReview = JSON.stringify(config.activationReviewDraft)
+      config.activationDecision = 'approved'
+      config.activationEvidenceBusiness = input.evidenceBusiness
       config.liveCheckoutApprovedAt = new Date().toISOString()
       delete config.launchDisabled
     }
@@ -846,7 +938,16 @@ export async function stripeAdminAction(
     reference,
     null,
     null,
-    { environment: e, plan: input.plan || null },
+    {
+      environment: e,
+      plan: input.plan || null,
+      ...(input.operation === 'review'
+        ? { subscriberReview: input.subscriberReview, decision: 'deferred' }
+        : {}),
+      ...(input.operation === 'enable' && e === 'live'
+        ? { decision: 'approved', evidenceBusiness: input.evidenceBusiness }
+        : {}),
+    },
   )
   return stripeAdminView(c)
 }

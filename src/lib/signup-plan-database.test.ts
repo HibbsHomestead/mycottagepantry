@@ -95,6 +95,18 @@ it.each([
     // preferences cannot depend on or create any of those resources.
   },
 )
+it('reuses an unclaimed plan intent on retry and keeps another plan separate', async () => {
+  const first = await request({ action: 'prepare', planId: 'free' })
+  const original = await first.json()
+  const cookie = first.headers.get('set-cookie')!.split(';')[0]
+  const retry = await request({ action: 'prepare', planId: 'free' }, cookie)
+  expect(await retry.json()).toEqual(original)
+  const changed = await request(
+    { action: 'prepare', planId: 'cottage-kitchen' },
+    cookie,
+  )
+  expect((await changed.json()).intentId).not.toBe(original.intentId)
+})
 it('rejects browser prices, cadence, invalid IDs and cross-origin writes', async () => {
   expect(
     (await request({ action: 'prepare', planId: 'mixing-bowl', price: 1 }))

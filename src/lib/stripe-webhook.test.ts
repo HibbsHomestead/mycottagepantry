@@ -176,3 +176,97 @@ it('logs only the environment and fixed reason for each rejected delivery', asyn
     warn.mockRestore()
   }
 })
+
+it.each(['customer.subscription.created', 'invoice.paid'])(
+  'acknowledges an unlinked %s for manual review without granting access',
+  async (kind) => {
+    state.record = {
+      id: 'evt_fixture',
+      kind,
+      environment: 'test',
+      status: 'pending',
+    }
+    const data = {
+      object: kind.startsWith('invoice')
+        ? {
+            id: 'in_fixture',
+            parent: { subscription_details: { subscription: 'sub_fixture' } },
+          }
+        : { id: 'sub_fixture', metadata: {} },
+    }
+    const fetcher = vi.fn(async (url: string) =>
+      url.endsWith('/events/evt_fixture')
+        ? Response.json({
+            id: 'evt_fixture',
+            type: kind,
+            livemode: false,
+            data,
+          })
+        : Response.json({ data: [], has_more: false }),
+    )
+    vi.stubGlobal('fetch', fetcher)
+    const body = JSON.stringify({
+      id: 'evt_fixture',
+      type: kind,
+      livemode: false,
+      data,
+    })
+    const response = await webhook(request(body))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      status: 'review_required',
+      code: 'UNLINKED_SUBSCRIPTION',
+    })
+    expect(
+      state.queries.some((q) =>
+        q.sql.includes("error_code='UNLINKED_SUBSCRIPTION'"),
+      ),
+    ).toBe(true)
+    expect(
+      state.queries.some((q) => q.sql.includes('UPDATE workspace_billing')),
+    ).toBe(false)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    state.record = {
+      id: 'evt_fixture',
+      kind,
+      environment: 'test',
+      status: 'failed',
+      error_code: 'UNLINKED_SUBSCRIPTION',
+    }
+    expect((await webhook(request(body))).status).toBe(200)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('keeps an unmatched in-flight subscription event retryable', async () => {
+  const kind = 'customer.subscription.created'
+  state.record = {
+    id: 'evt_fixture',
+    kind,
+    environment: 'test',
+    status: 'pending',
+  }
+  const data = {
+    object: { id: 'sub_fixture', metadata: { attempt_id: 'reserved-attempt' } },
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.endsWith('/events/evt_fixture')
+        ? Response.json({
+            id: 'evt_fixture',
+            type: kind,
+            livemode: false,
+            data,
+          })
+        : Response.json({ data: [], has_more: false }),
+    ),
+  )
+  const response = await webhook(
+    request(
+      JSON.stringify({ id: 'evt_fixture', type: kind, livemode: false, data }),
+    ),
+  )
+  expect(response.status).toBe(503)
+  expect(await response.json()).toEqual({ status: 'retry' })
+})

@@ -1,5 +1,5 @@
 import { synchronizeExpenseAttempt } from '../lib/subscription-expenses'
-import { adminTransaction } from '../lib/platform-admin-core'
+import { AdminError, adminTransaction } from '../lib/platform-admin-core'
 import { limitedBody } from '../lib/support-core'
 import {
   openStripe,
@@ -33,7 +33,11 @@ export default async (request: Request) => {
           signing,
         )
       ) {
-        console.warn('Stripe webhook rejected', e, 'signature_verification_failed')
+        console.warn(
+          'Stripe webhook rejected',
+          e,
+          'signature_verification_failed',
+        )
         return 'invalid'
       }
       const event = JSON.parse(raw)
@@ -60,6 +64,11 @@ export default async (request: Request) => {
         return 'invalid'
       }
       if (record.status === 'processed') return 'ok'
+      if (
+        record.status === 'failed' &&
+        record.error_code === 'UNLINKED_SUBSCRIPTION'
+      )
+        return 'review_required'
       // Signed delivery evidence is distinct from processing success below.
       await c.query(
         'UPDATE stripe_provider_settings SET webhook_verified_at=NOW() WHERE environment=$1',
@@ -73,8 +82,18 @@ export default async (request: Request) => {
           [e],
         )
         return 'ok'
-      } catch {
+      } catch (error) {
         await c.query('ROLLBACK TO SAVEPOINT stripe_processing')
+        if (
+          error instanceof AdminError &&
+          error.code === 'UNLINKED_SUBSCRIPTION'
+        ) {
+          await c.query(
+            "UPDATE stripe_events SET status='failed',attempts=attempts+1,error_code='UNLINKED_SUBSCRIPTION' WHERE id=$1",
+            [event.id],
+          )
+          return 'review_required'
+        }
         await c.query(
           "UPDATE stripe_events SET status='failed',attempts=attempts+1,error_code='RECONCILIATION_REQUIRED' WHERE id=$1",
           [event.id],
@@ -94,9 +113,16 @@ export default async (request: Request) => {
         }
       }
     return Response.json(
-      { status: outcome },
+      outcome === 'review_required'
+        ? { status: outcome, code: 'UNLINKED_SUBSCRIPTION' }
+        : { status: outcome },
       {
-        status: outcome === 'ok' ? 200 : outcome === 'invalid' ? 400 : 503,
+        status:
+          outcome === 'ok' || outcome === 'review_required'
+            ? 200
+            : outcome === 'invalid'
+              ? 400
+              : 503,
         headers,
       },
     )
