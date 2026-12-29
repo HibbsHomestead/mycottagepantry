@@ -21,6 +21,8 @@ export type SignupSelection = {
   monthlyUsd: number
   currency: 'USD'
   interval: 'month'
+  businessName?: string
+  returnTo?: string
 }
 
 /** A saved preference contains no purchase-availability or entitlement assertion.

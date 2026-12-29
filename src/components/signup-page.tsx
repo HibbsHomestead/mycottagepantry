@@ -10,6 +10,9 @@ import { signupPlanRequest } from '@/lib/signup-plan-client'
 import { useStripePurchaseAvailability } from '@/lib/stripe-availability'
 import { planAudience } from '@/lib/plan-presentation'
 import { useSyncExternalStore, useState, type FormEvent } from 'react'
+import { createSignupAccount } from '@/lib/signup-account-client'
+import { signupAccountInput, signupName } from '@/lib/signup-account'
+import { safeWorkspaceReturn } from '@/lib/access-state'
 import './registration.css'
 
 function subscribeToSearch(listener: () => void) {
@@ -23,6 +26,12 @@ export function SignupPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const mismatch = confirmPassword.length > 0 && password !== confirmPassword
   const search = useSyncExternalStore(
     subscribeToSearch,
     () => location.search,
@@ -38,14 +47,33 @@ export function SignupPage() {
       invalidSelection = (failure as Error).message
     }
   }
+  const requestedReturn = new URLSearchParams(search).get('returnTo')
+  const returnTo = requestedReturn
+    ? safeWorkspaceReturn(requestedReturn)
+    : plan && plan !== 'free'
+      ? '/oven/billing'
+      : undefined
+  const withReturn = (href: string, target?: string) =>
+    target ? `${href}&returnTo=${encodeURIComponent(target)}` : href
   const loginHref = plan
-    ? signupPlanHref(plan, '/login') +
-      (plan === 'free' ? '' : '&returnTo=%2Foven%2Fbilling')
+    ? withReturn(signupPlanHref(plan, '/login'), returnTo)
     : '/login'
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || submitted || !plan) return
     const fields = new FormData(event.currentTarget)
+    const input = signupAccountInput.safeParse({
+      fullName: fields.get('fullName'),
+      businessName: fields.get('businessName'),
+      email: fields.get('email'),
+      password: fields.get('password'),
+      confirmPassword: fields.get('confirmPassword'),
+      returnTo,
+    })
+    if (!input.success) {
+      setError('Check your signup details.')
+      return
+    }
     setBusy(true)
     setError('')
     let stage: 'plan' | 'identity' = 'plan'
@@ -57,13 +85,13 @@ export function SignupPage() {
       if (!intent.intentId)
         throw new Error('Plan selection was not saved. Please retry.')
       stage = 'identity'
-      const identity = await import('@netlify/identity')
-      const user = await identity.signup(
-        String(fields.get('email')),
-        String(fields.get('password')),
-        { cottage_signup_intent: intent.intentId },
-      )
-      if (user.confirmedAt) account.retry()
+      const user = await createSignupAccount(input.data)
+      setPassword('')
+      setConfirmPassword('')
+      if (user.confirmedAt)
+        window.location.assign(
+          withReturn(signupPlanHref(plan, '/onboarding'), returnTo),
+        )
       else setSubmitted(true)
     } catch (failure) {
       const status = (failure as { status?: number }).status
@@ -71,7 +99,7 @@ export function SignupPage() {
         stage === 'plan'
           ? 'We could not save your plan choice. Wait a moment and select Continue again. Account creation has not started.'
           : status === 400 || status === 409 || status === 422
-            ? 'Check your email and password. If you already registered, check for a verification email or use Log in to recover access.'
+            ? 'Check your signup details. If you already have an account, log in or check for a verification email.'
             : status === 429
               ? 'Too many account attempts. Wait before trying again and check your inbox for a verification email.'
               : 'We could not confirm account creation. Check your inbox for a verification email first. If you received one, follow it. Otherwise try Log in or retry with the same email.',
@@ -136,10 +164,12 @@ export function SignupPage() {
                           history.replaceState(
                             null,
                             '',
-                            signupPlanHref(p.id) +
-                              (p.id === 'free'
-                                ? ''
-                                : '&returnTo=%2Foven%2Fbilling'),
+                            withReturn(
+                              signupPlanHref(p.id),
+                              requestedReturn
+                                ? safeWorkspaceReturn(requestedReturn)
+                                : undefined,
+                            ),
                           )
                         }}
                       />
@@ -173,6 +203,45 @@ export function SignupPage() {
                     .
                   </p>
                 )}
+              {(
+                [
+                  ['fullName', 'Full name', 'name'],
+                  ['businessName', 'Business name', 'organization'],
+                ] as const
+              ).map(([field, label, autocomplete]) => (
+                <div key={field}>
+                  <label>
+                    {label}
+                    <input
+                      name={field}
+                      autoComplete={autocomplete}
+                      required
+                      disabled={busy}
+                      aria-invalid={Boolean(fieldErrors[field])}
+                      aria-describedby={
+                        fieldErrors[field] ? `signup-${field}-error` : undefined
+                      }
+                      onChange={(event) => {
+                        const valid = signupName.safeParse(
+                          event.target.value,
+                        ).success
+                        event.target.setCustomValidity(
+                          valid ? '' : 'Enter 2–100 characters.',
+                        )
+                        setFieldErrors((old) => ({
+                          ...old,
+                          [field]: valid
+                            ? ''
+                            : `Enter a ${label.toLowerCase()} of 2–100 characters.`,
+                        }))
+                      }}
+                    />
+                  </label>
+                  {fieldErrors[field] && (
+                    <p id={`signup-${field}-error`}>{fieldErrors[field]}</p>
+                  )}
+                </div>
+              ))}
               <label>
                 Email
                 <input
@@ -187,7 +256,9 @@ export function SignupPage() {
                 Password
                 <input
                   name="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
                   autoComplete="new-password"
                   minLength={8}
                   required
@@ -198,6 +269,43 @@ export function SignupPage() {
               <p id="signup-password-help">
                 Use at least eight characters for your password.
               </p>
+              <button
+                type="button"
+                className="public-text-link"
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? 'Hide password' : 'Show password'}
+              </button>
+              <label>
+                Confirm password
+                <input
+                  name="confirmPassword"
+                  type={showConfirm ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  autoComplete="new-password"
+                  required
+                  disabled={busy}
+                  aria-invalid={mismatch}
+                  aria-describedby={
+                    mismatch ? 'signup-confirm-error' : undefined
+                  }
+                />
+              </label>
+              {mismatch && (
+                <p id="signup-confirm-error" role="alert">
+                  Passwords do not match.
+                </p>
+              )}
+              <button
+                type="button"
+                className="public-text-link"
+                onClick={() => setShowConfirm(!showConfirm)}
+              >
+                {showConfirm
+                  ? 'Hide password confirmation'
+                  : 'Show password confirmation'}
+              </button>
               <p className="signup-payment-note">
                 {plan === 'free'
                   ? 'No payment method required.'
@@ -210,7 +318,12 @@ export function SignupPage() {
               <button
                 className="public-button"
                 type="submit"
-                disabled={busy || !plan}
+                disabled={
+                  busy ||
+                  !plan ||
+                  password.length < 8 ||
+                  password !== confirmPassword
+                }
               >
                 {busy ? 'Creating account…' : 'Continue'}
               </button>

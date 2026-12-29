@@ -15,7 +15,9 @@ vi.mock('@/lib/account-access-client', () => ({
     retry: vi.fn(),
   }),
 }))
-vi.mock('@netlify/identity', () => auth)
+vi.mock('@/lib/signup-account-client', () => ({
+  createSignupAccount: auth.signup,
+}))
 vi.mock('@/lib/session.functions', () => ({
   getSessionStatus: vi.fn().mockResolvedValue({ signedIn: false }),
 }))
@@ -33,7 +35,7 @@ it('offers registration with clear availability without checkout or fake policy 
     screen.getByRole('heading', { name: 'Get started' }),
   ).toBeInTheDocument()
   expect(screen.getByLabelText('Email')).toBeInTheDocument()
-  expect(screen.getByLabelText('Password')).toBeInTheDocument()
+  expect(screen.getByLabelText('Password', { exact: true })).toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: /pay|subscribe|checkout/i }),
@@ -45,13 +47,26 @@ it('requests provider signup and waits for verification without claiming deliver
   render(<SignupPage />)
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Email'), 'new@example.invalid')
-  await user.type(screen.getByLabelText('Password'), 'synthetic-password')
+  await user.type(screen.getByLabelText('Full name'), ' Test Owner ')
+  await user.type(screen.getByLabelText('Business name'), ' Test Oven ')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'synthetic-password',
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'synthetic-password',
+  )
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   await waitFor(() =>
     expect(auth.signup).toHaveBeenCalledWith(
-      'new@example.invalid',
-      'synthetic-password',
-      { cottage_signup_intent: '00000000-0000-4000-8000-000000000001' },
+      expect.objectContaining({
+        email: 'new@example.invalid',
+        password: 'synthetic-password',
+        confirmPassword: 'synthetic-password',
+        fullName: 'Test Owner',
+        businessName: 'Test Oven',
+      }),
     ),
   )
   expect(
@@ -68,7 +83,16 @@ it('directs an existing account to login without showing raw provider errors', a
   render(<SignupPage />)
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Email'), 'existing@example.invalid')
-  await user.type(screen.getByLabelText('Password'), 'synthetic-password')
+  await user.type(screen.getByLabelText('Full name'), ' Test Owner ')
+  await user.type(screen.getByLabelText('Business name'), ' Test Oven ')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'synthetic-password',
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'synthetic-password',
+  )
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'already have an account, log in',
@@ -81,9 +105,13 @@ it('directs an existing account to login without showing raw provider errors', a
   ).toHaveAttribute('href', '/login?plan=free')
 })
 it('preserves a paid plan choice while ignoring browser prices', async () => {
-  history.replaceState({}, '', '/signup?plan=mixing-bowl&price=1')
+  history.replaceState(
+    {},
+    '',
+    '/signup?plan=cottage-kitchen&price=1&returnTo=%2Foven%23Pantry',
+  )
   render(<SignupPage />)
-  expect(screen.getByRole('radio', { name: /Mixing Bowl.*\$10/ })).toBeChecked()
+  expect(screen.getByRole('radio', { name: /Cottage Kitchen/ })).toBeChecked()
   expect(screen.getByRole('radio', { name: /Baker’s Bench/ })).toBeEnabled()
   expect(screen.getByRole('radio', { name: /Cottage Kitchen/ })).toBeEnabled()
   expect(
@@ -95,17 +123,26 @@ it('preserves a paid plan choice while ignoring browser prices', async () => {
   auth.signup.mockResolvedValue({ id: 'new' })
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Email'), 'selected@example.invalid')
-  await user.type(screen.getByLabelText('Password'), 'synthetic-password')
+  await user.type(screen.getByLabelText('Full name'), ' Test Owner ')
+  await user.type(screen.getByLabelText('Business name'), ' Test Oven ')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'synthetic-password',
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'synthetic-password',
+  )
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   expect(plans.request).toHaveBeenCalledWith({
     action: 'prepare',
-    planId: 'mixing-bowl',
+    planId: 'cottage-kitchen',
   })
   expect(
     await screen.findByRole('link', { name: 'Continue to login' }),
   ).toHaveAttribute(
     'href',
-    '/login?plan=mixing-bowl&returnTo=%2Foven%2Fbilling',
+    '/login?plan=cottage-kitchen&returnTo=%2Foven%23Pantry',
   )
 })
 it('shows the approved $40 tier selected without activating a purchase', () => {
@@ -137,8 +174,33 @@ it('does not substitute Free for an invalid plan or create an account if saving 
   render(<SignupPage />)
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Email'), 'selected@example.invalid')
-  await user.type(screen.getByLabelText('Password'), 'synthetic-password')
+  await user.type(screen.getByLabelText('Full name'), ' Test Owner ')
+  await user.type(screen.getByLabelText('Business name'), ' Test Oven ')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'synthetic-password',
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'synthetic-password',
+  )
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByRole('alert')).toBeInTheDocument()
   expect(auth.signup).not.toHaveBeenCalled()
+})
+
+it('shows a mismatch immediately and blocks Continue', async () => {
+  render(<SignupPage />)
+  const user = userEvent.setup()
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'synthetic-password',
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password'),
+    'different-password',
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match.')
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  expect(plans.request).not.toHaveBeenCalled()
 })

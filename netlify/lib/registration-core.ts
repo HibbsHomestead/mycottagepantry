@@ -18,6 +18,9 @@ export type RegistrationActor = {
   platformAdmin: boolean
   selectedWorkspaceId?: string
   signupIntentId?: string
+  signupFullName?: string
+  signupBusinessName?: string
+  signupReturnTo?: string
 }
 export class RegistrationError extends Error {
   constructor(
@@ -84,6 +87,12 @@ export async function registrationActor(
     platformAdmin,
     privateTest,
     selectedWorkspaceId: request ? selectedWorkspace(request) : undefined,
+    signupFullName:
+      'signupFullName' in current ? current.signupFullName : undefined,
+    signupBusinessName:
+      'signupBusinessName' in current ? current.signupBusinessName : undefined,
+    signupReturnTo:
+      'signupReturnTo' in current ? current.signupReturnTo : undefined,
     signupIntentId:
       'signupIntentId' in current ? current.signupIntentId : undefined,
   }
@@ -328,7 +337,7 @@ export async function provisionTestWorkspace(
       id,
       actor.id,
       'Owner',
-      JSON.stringify({ name: actor.email }),
+      JSON.stringify({ name: actor.signupFullName || actor.email }),
     ],
   )
   const settings = {

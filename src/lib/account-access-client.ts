@@ -168,6 +168,7 @@ export function useAccountAccess(page: AccountPage) {
         setAccess(value)
         const returnTo =
           new URLSearchParams(location.search).get('returnTo') ||
+          selection?.returnTo ||
           (page === 'workspace'
             ? location.pathname + location.search + location.hash
             : null)
