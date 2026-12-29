@@ -139,3 +139,40 @@ it('retains signed delivery evidence and a sanitized retriable processing error'
   ).toBe(true)
   expect(JSON.stringify(state.queries)).not.toContain(signing)
 })
+
+it('logs only the environment and fixed reason for each rejected delivery', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const body = JSON.stringify({
+    id: 'evt_fixture',
+    type: 'invoice.paid',
+    livemode: false,
+  })
+  try {
+    const responses = [
+      await webhook(request(body, 't=0,v1=invalid')),
+      await webhook(request('{}')),
+    ]
+    state.record = null
+    responses.push(await webhook(request(body)))
+    state.settings = {
+      validated_at: new Date().toISOString(),
+      ciphertext: sealStripe({ key: 'sk_test_fixture', signing: '' }, 'test'),
+    }
+    responses.push(await webhook(request(body)))
+
+    for (const response of responses) {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ status: 'invalid' })
+    }
+    expect(warn.mock.calls).toEqual(
+      [
+        'signature_verification_failed',
+        'event_envelope_invalid',
+        'event_record_missing',
+        'signing_secret_missing',
+      ].map((reason) => ['Stripe webhook rejected', 'test', reason]),
+    )
+  } finally {
+    warn.mockRestore()
+  }
+})
