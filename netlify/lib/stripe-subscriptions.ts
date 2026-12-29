@@ -504,6 +504,7 @@ export async function reconcileStripeCheckout(c: AdminClient, attempt: any) {
       ['applying', 'pending'].includes(change.status),
   )
   let pendingUpgradeInvoice: string | null = null
+  let paidInvoice: string | null = null
   for (const invoice of invoices.data || []) {
     const pendingEvidence =
       pendingUpgrade &&
@@ -546,6 +547,7 @@ export async function reconcileStripeCheckout(c: AdminClient, attempt: any) {
       ) {
         from = line.period.start
         through = line.period.end
+        paidInvoice = invoice.id
       }
       // An immediate upgrade pays only the provider-previewed prorated delta.
       // It may extend the already verified tier for the remainder of that paid
@@ -715,6 +717,11 @@ export async function reconcileStripeCheckout(c: AdminClient, attempt: any) {
       : null,
     pendingUpdate: !!sub.pending_update,
     environment: attempt.environment,
+    ...(attempt.environment === 'test' &&
+    paidInvoice &&
+    verifiedPlan === currentPlan
+      ? { paidInvoice }
+      : {}),
     providerSchedule: !!sub.schedule,
     verifiedAt: new Date().toISOString(),
   }
@@ -812,6 +819,7 @@ export async function reconcileStripeCheckout(c: AdminClient, attempt: any) {
 export async function stripeRefresh(
   c: RegistrationClient,
   actor: RegistrationActor,
+  portalReturn = false,
 ) {
   const member = await owner(c, actor)
   const attempts = (
@@ -820,8 +828,18 @@ export async function stripeRefresh(
       [member.id],
     )
   ).rows
-  for (const attempt of attempts)
+  for (const attempt of attempts) {
     await reconcileStripeCheckout(c as AdminClient, attempt)
+    if (
+      portalReturn &&
+      attempt.environment === 'test' &&
+      attempt.portal_launched_at
+    )
+      await c.query(
+        "UPDATE workspace_billing SET snapshot=snapshot || jsonb_build_object('testPortalOwnerRefresh',clock_timestamp()) WHERE business_id=$1 AND environment='test' AND subscription_id=(SELECT subscription_id FROM stripe_checkouts WHERE id=$2 AND reconciled_at>portal_launched_at)",
+        [member.id, attempt.id],
+      )
+  }
   return stripeOwnerView(c, actor)
 }
 export async function stripePortal(
@@ -877,7 +895,9 @@ export async function stripePortal(
       configuration: id,
       return_url:
         new URL(stripeEndpoint(attempt.environment)).origin +
-        '/oven/billing?checkout=verifying',
+        (attempt.environment === 'test'
+          ? '/oven/billing?portal=return'
+          : '/oven/billing?checkout=verifying'),
     }),
   )
   if (!/^https:\/\/billing\.stripe\.com\//.test(session.url || ''))
@@ -944,57 +964,68 @@ export async function processStripeEvent(
         [refundAttempt, event.environment],
       )
     ).rows
-  // Subscription events may arrive before checkout completion; retrieve sessions
-  // with a server-owned pending attempt and reconcile only an exact session match.
-  if (!attempts.length && subscriptionId) {
-    const sessions = await stripeRequest(
-      key,
-      '/checkout/sessions?subscription=' + subscriptionId + '&limit=10',
-    )
-    const ids = (sessions.data || []).map((s: any) => s.id)
-    attempts = (
-      await c.query(
-        'SELECT * FROM stripe_checkouts WHERE environment=$1 AND session_id=ANY($2::text[])',
-        [event.environment, ids],
-      )
-    ).rows
-  }
+  // A subscription can arrive before checkout completion. Read the provider
+  // sessions once and match only a local session or a server-owned reservation.
+  let moreSessions = false
   if (!attempts.length && (sessionId || subscriptionId)) {
-    const sessions = sessionId
-      ? [await stripeRequest(key, '/checkout/sessions/' + sessionId)]
-      : (
-          await stripeRequest(
-            key,
-            '/checkout/sessions?subscription=' + subscriptionId + '&limit=10',
-          )
-        ).data || []
-    for (const session of sessions) {
-      // Recover provider success followed by a lost DB write. The reservation was
-      // committed before checkout creation; no client-supplied business ID is used.
-      if (
-        session.livemode !== (event.environment === 'live') ||
-        session.mode !== 'subscription' ||
-        session.metadata?.attempt_id !== session.client_reference_id
-      )
-        continue
-      const reserved = (
-        await c.query(
-          "SELECT * FROM stripe_checkouts WHERE id::text=$1 AND environment=$2 AND session_id IS NULL AND status='creating' FOR UPDATE",
-          [session.client_reference_id, event.environment],
+    const result = sessionId
+      ? { data: [await stripeRequest(key, '/checkout/sessions/' + sessionId)] }
+      : await stripeRequest(
+          key,
+          '/checkout/sessions?subscription=' + subscriptionId + '&limit=10',
         )
-      ).rows[0]
-      if (!reserved) continue
-      await c.query('UPDATE stripe_checkouts SET session_id=$2 WHERE id=$1', [
-        reserved.id,
-        session.id,
-      ])
-      attempts.push({ ...reserved, session_id: session.id })
+    if (!Array.isArray(result.data))
+      throw new AdminError(
+        502,
+        'CHECKOUT_LOOKUP_FAILED',
+        'Stripe checkout lookup did not return a session list.',
+      )
+    const sessions = result.data
+    moreSessions = result.has_more === true
+    if (subscriptionId && sessions.length) {
+      attempts = (
+        await c.query(
+          'SELECT * FROM stripe_checkouts WHERE environment=$1 AND session_id=ANY($2::text[])',
+          [event.environment, sessions.map((session) => session.id)],
+        )
+      ).rows
     }
+    if (!attempts.length)
+      for (const session of sessions) {
+        // Recover provider success followed by a lost DB write. The reservation was
+        // committed before checkout creation; no client-supplied business ID is used.
+        if (
+          session.livemode !== (event.environment === 'live') ||
+          session.mode !== 'subscription' ||
+          session.metadata?.attempt_id !== session.client_reference_id
+        )
+          continue
+        const reserved = (
+          await c.query(
+            "SELECT * FROM stripe_checkouts WHERE id::text=$1 AND environment=$2 AND session_id IS NULL AND status='creating' FOR UPDATE",
+            [session.client_reference_id, event.environment],
+          )
+        ).rows[0]
+        if (!reserved) continue
+        await c.query('UPDATE stripe_checkouts SET session_id=$2 WHERE id=$1', [
+          reserved.id,
+          session.id,
+        ])
+        attempts.push({ ...reserved, session_id: session.id })
+      }
   }
+  // A provider-side attempt hint can indicate in-flight checkout. It never
+  // authorizes a link, but keeps unmatched events eligible for delivery retry.
+  const attemptHint =
+    object.metadata?.attempt_id ||
+    object.parent?.subscription_details?.metadata?.attempt_id ||
+    object.subscription_details?.metadata?.attempt_id
   if ((sessionId || subscriptionId) && !attempts.length)
     throw new AdminError(
       409,
-      'UNLINKED_EVENT',
+      subscriptionId && !moreSessions && !attemptHint
+        ? 'UNLINKED_SUBSCRIPTION'
+        : 'UNLINKED_EVENT',
       'No trusted checkout relationship exists. Review before retrying.',
     )
   for (const attempt of attempts) await reconcileStripeCheckout(c, attempt)

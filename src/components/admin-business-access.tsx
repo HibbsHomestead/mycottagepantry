@@ -7,7 +7,7 @@ export function AdminBusinessAccess({ data }: { data: AdminMetadata }) {
   const [plan, setPlan] = useState(data.manualGrant?.plan_id || '')
   const [source, setSource] = useState(data.manualGrant?.grant_source || 'test')
   const [expiration, setExpiration] = useState('')
-  const [noExpiration, setNoExpiration] = useState(true)
+  const [noExpiration, setNoExpiration] = useState(source !== 'test')
   const [reason, setReason] = useState('')
   const [operation, setOperation] = useState('grant')
   const [preview, setPreview] = useState<AdminMetadata | null>(null)
@@ -33,15 +33,22 @@ export function AdminBusinessAccess({ data }: { data: AdminMetadata }) {
       <p>
         Effective: <strong>{describe(data.effective)}</strong>
       </p>
+      <dl className="billing-access-comparison">
+        <div>
+          <dt>Manual override</dt>
+          <dd>{data.effective.assigned || 'Unassigned'}</dd>
+        </div>
+        <div>
+          <dt>Billing-linked tier</dt>
+          <dd>
+            {data.billing?.plan_id || 'Unassigned'} ·{' '}
+            {data.billing?.status || 'No billing subscription'}
+          </dd>
+        </div>
+      </dl>
       <p>
-        Assigned override: {data.effective.assigned || 'Unassigned'}.
-        Billing-linked tier: {data.billing?.plan_id || 'Unassigned'} ·{' '}
-        {data.billing?.status || 'No billing subscription'}.
-      </p>
-      <p>
-        Security suspension takes precedence, followed by a valid manual
-        override, billing entitlement, and the existing unassigned registration
-        model. Public tier availability is unchanged.
+        A valid manual override takes precedence over billing. Security
+        suspension takes precedence over both.
       </p>
       {data.manualGrant && (
         <p>
@@ -121,7 +128,13 @@ export function AdminBusinessAccess({ data }: { data: AdminMetadata }) {
           </label>
           <label className="field">
             <span>Manual source</span>
-            <select value={source} onChange={(e) => setSource(e.target.value)}>
+            <select
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value)
+                if (e.target.value === 'test') setNoExpiration(false)
+              }}
+            >
               <option value="owner_internal">Owner/internal</option>
               <option value="test">Test</option>
               <option value="complimentary">Complimentary</option>
@@ -150,6 +163,12 @@ export function AdminBusinessAccess({ data }: { data: AdminMetadata }) {
                 />{' '}
                 No expiration
               </label>
+              {source === 'test' && (
+                <p>
+                  Use a short expiration for TEST access so it does not outlast
+                  the test.
+                </p>
+              )}
               {!noExpiration && (
                 <label className="field">
                   <span>Expiration (local time)</span>

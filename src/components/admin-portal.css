@@ -1029,3 +1029,36 @@
 .stripe-setup-guide a {
   text-decoration: underline;
 }
+
+.live-activation-readiness {
+  margin-block: 1rem 2rem;
+}
+
+.readiness-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 0.55rem;
+  padding-block: 0.9rem;
+  border-bottom: 1px solid var(--line, #d9d7cb);
+  overflow-wrap: anywhere;
+}
+
+.readiness-row > :is(h3, p, dl) {
+  margin: 0;
+}
+
+.readiness-row > label,
+.readiness-row :is(input, select) {
+  max-width: 100%;
+}
+
+.billing-access-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.billing-access-comparison dd {
+  margin-inline-start: 0;
+}

@@ -41,7 +41,11 @@ it('offers approved Mercantile with six users, uses singular user and requires a
     name: 'Cottage Mercantile · 6 users',
   })
   expect(option).toBeEnabled()
-  expect(screen.getByRole('option', { name: 'Free · 1 user' })).toBeEnabled()
+  expect(
+    screen.getByRole('option', {
+      name: `Free · ${launchPricing.plans.find((p) => p.id === 'free')?.users} users`,
+    }),
+  ).toBeEnabled()
   expect(
     screen.queryByRole('option', { name: /1 users/ }),
   ).not.toBeInTheDocument()
@@ -49,6 +53,12 @@ it('offers approved Mercantile with six users, uses singular user and requires a
     screen.getByLabelText('Internal tier'),
     'cottage-mercantile',
   )
+  expect(screen.getByLabelText('No expiration')).not.toBeChecked()
+  await user.selectOptions(
+    screen.getByLabelText('Manual source'),
+    'owner_internal',
+  )
+  await user.click(screen.getByLabelText('No expiration'))
   await user.type(screen.getByLabelText('Reason'), 'Approved disposable test')
   await user.click(
     screen.getByRole('button', { name: /Preview access change/ }),

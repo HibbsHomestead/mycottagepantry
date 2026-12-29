@@ -1,3 +1,4 @@
+import { LiveActivationReadiness } from './live-activation-readiness'
 import { AdminStepUp } from './admin-step-up'
 import { useState } from 'react'
 import type { AdminMetadata } from '@/lib/platform-admin-types'
@@ -26,7 +27,6 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
     [price, setPrice] = useState(''),
     [purchase, setPurchase] = useState(false),
     [portal, setPortal] = useState<string | null>(null),
-    [review, setReview] = useState(''),
     [search, setSearch] = useState('')
   const data = update?.initial === initial ? update.data : initial
   const liveRow = data?.rows?.find(
@@ -139,7 +139,9 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
                         resultRow?.configuration?.liveCheckoutApprovedAt)
                       ? `${environment.toUpperCase()} checkout is enabled. Open the designated ${environment === 'test' ? 'test ' : ''}business's billing page and refresh verified billing.`
                       : 'Checkout remains disabled. Refresh connection status and review setup requirements.'
-                    : 'Saved. Review setup evidence below.',
+                    : operation === 'review'
+                      ? 'Subscriber review saved. Activation deferred.'
+                      : 'Saved. Review setup evidence below.',
       )
       if (operation === 'save' || operation === 'rotate') {
         setKey('')
@@ -148,9 +150,11 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
       setConfirmation('')
       if (operation === 'policy') setPolicyConfirmation('')
       if (operation === 'enable') setCheckoutConfirmation('')
+      return true
     } catch (error) {
       setMessageIsError(true)
       setMessage((error as Error).message)
+      return false
     } finally {
       setBusy(false)
     }
@@ -161,7 +165,14 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
     setBusy(true)
     setMessage('')
     try {
-      setUpdate({ initial, data: await request('action=stripe') })
+      setUpdate({
+        initial,
+        data: await request(
+          environment === 'live'
+            ? 'action=stripe&readiness=1'
+            : 'action=stripe',
+        ),
+      })
     } catch (error) {
       setMessageIsError(true)
       setMessage((error as Error).message)
@@ -252,6 +263,19 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
       aria-label="Stripe provider settings"
     >
       <h2>Provider settings · Stripe</h2>
+      {environment === 'live' && (
+        <>
+          <LiveActivationReadiness
+            data={data}
+            busy={busy}
+            refresh={refreshStorage}
+            act={act}
+          />
+          {message && ['review', 'enable'].includes(feedbackOperation) && (
+            <p role={messageIsError ? 'alert' : 'status'}>{message}</p>
+          )}
+        </>
+      )}
       <div
         className="stripe-setup-guide"
         aria-label="Stripe connection instructions"
@@ -339,7 +363,6 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
             setPolicyConfirmation('')
             setCheckoutConfirmation('')
             setPortal(null)
-            setReview('')
             setMessage('')
             setPrice('')
             setPurchase(false)
@@ -757,72 +780,37 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
           also test against their own stable webhook alias. Production
           activation checks use evidence recorded in that deployment's database.
         </p>
-        {environment === 'live' && (
+        {environment === 'test' && (
           <>
             <label>
-              Existing subscriber review and activation decision
-              <textarea
-                value={review}
-                placeholder="Record what you reviewed, what you found, and your LIVE activation decision."
-                aria-describedby="stripe-subscriber-review-help"
-                onChange={(e) => setReview(e.target.value)}
+              {environment.toUpperCase()} checkout confirmation
+              <input
+                value={checkoutConfirmation}
+                placeholder={`ENABLE ${environment.toUpperCase()} CHECKOUT`}
+                aria-describedby="stripe-checkout-confirmation-help"
+                onChange={(e) => setCheckoutConfirmation(e.target.value)}
               />
             </label>
-            <div id="stripe-subscriber-review-help">
-              <p>
-                In Stripe, switch to LIVE and open Billing → Subscriptions.
-                Review all subscription statuses and any unfinished subscription
-                checkouts. Also review any previous billing provider you used.
-                Record the review date, your findings and whether you approve
-                LIVE checkout. Preserve existing subscriptions; do not recreate
-                or move them as part of this activation.
+            <p id="stripe-checkout-confirmation-help">
+              Type ENABLE {environment.toUpperCase()} CHECKOUT here, then select
+              Confirm checkout activation.
+            </p>
+            <button
+              disabled={busy}
+              onClick={() =>
+                act('enable', {
+                  confirmation: checkoutConfirmation,
+                })
+              }
+            >
+              Confirm checkout activation
+            </button>
+            {message && feedbackOperation === 'enable' && (
+              <p role={messageIsError ? 'alert' : 'status'} aria-live="polite">
+                {message}
               </p>
-              <p>
-                If you confirmed there are no existing subscribers or unfinished
-                checkouts, you can write: “Reviewed live subscriptions and
-                unfinished checkouts on [date]. None found, including with any
-                previous provider used. I approve LIVE checkout, including
-                Cottage Mercantile at $40/month for six total users.” If records
-                exist, describe them and how their current billing is preserved.
-              </p>
-            </div>
+            )}
           </>
-        )}
-        <p>
-          {environment === 'live'
-            ? 'Review authoritative live provider records and preserve existing subscribers and their webhooks. LIVE activation also requires verified TEST checkout, business access and portal return evidence.'
-            : 'TEST activation does not require a live subscriber review or a completed test payment. Complete the test payment, business access and portal return checks after enabling TEST checkout.'}{' '}
-          Activation enables new {environment.toUpperCase()} checkout; no
-          migration or charge is created.
-        </p>
-        <label>
-          {environment.toUpperCase()} checkout confirmation
-          <input
-            value={checkoutConfirmation}
-            placeholder={`ENABLE ${environment.toUpperCase()} CHECKOUT`}
-            aria-describedby="stripe-checkout-confirmation-help"
-            onChange={(e) => setCheckoutConfirmation(e.target.value)}
-          />
-        </label>
-        <p id="stripe-checkout-confirmation-help">
-          Type ENABLE {environment.toUpperCase()} CHECKOUT here, then select
-          Confirm checkout activation.
-        </p>
-        <button
-          disabled={busy}
-          onClick={() =>
-            act('enable', {
-              confirmation: checkoutConfirmation,
-              ...(environment === 'live' ? { subscriberReview: review } : {}),
-            })
-          }
-        >
-          Confirm checkout activation
-        </button>
-        {message && feedbackOperation === 'enable' && (
-          <p role={messageIsError ? 'alert' : 'status'} aria-live="polite">
-            {message}
-          </p>
         )}
       </details>
       <details open>

@@ -71,6 +71,7 @@ export default async (request: Request) => {
       request.method === 'POST'
         ? z
             .object({
+              portalReturn: z.boolean().optional(),
               action: z.enum([
                 'checkout',
                 'refresh',
@@ -151,7 +152,8 @@ export default async (request: Request) => {
         ].includes(input.action)
       )
         return subscriptionExpenseRequest(c, actor, input)
-      if (input.action === 'refresh') return stripeRefresh(c, actor)
+      if (input.action === 'refresh')
+        return stripeRefresh(c, actor, input.portalReturn)
       if (input.action === 'portal') return stripePortal(c, actor)
       if (input.action === 'preview_change') {
         await stripeRefresh(c, actor)

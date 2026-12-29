@@ -105,10 +105,12 @@ export function StripeOwnerBilling({
   }
   useEffect(() => {
     let active = true
-    requestedPlan.current = new URLSearchParams(window.location.search).get(
-      'plan',
-    )
-    billingRequest({ action: 'refresh' })
+    const query = new URLSearchParams(window.location.search)
+    requestedPlan.current = query.get('plan')
+    billingRequest({
+      action: 'refresh',
+      ...(query.get('portal') === 'return' ? { portalReturn: true } : {}),
+    })
       .then((result) => {
         if (active) display(result)
       })
@@ -160,7 +162,16 @@ export function StripeOwnerBilling({
           <button
             className="btn secondary"
             disabled={busy}
-            onClick={() => request({ action: 'refresh' })}
+            onClick={() =>
+              request({
+                action: 'refresh',
+                ...(new URLSearchParams(window.location.search).get(
+                  'portal',
+                ) === 'return'
+                  ? { portalReturn: true }
+                  : {}),
+              })
+            }
           >
             Retry billing status
           </button>
@@ -513,7 +524,16 @@ export function StripeOwnerBilling({
             <button
               className="btn secondary"
               disabled={busy}
-              onClick={() => request({ action: 'refresh' })}
+              onClick={() =>
+                request({
+                  action: 'refresh',
+                  ...(new URLSearchParams(window.location.search).get(
+                    'portal',
+                  ) === 'return'
+                    ? { portalReturn: true }
+                    : {}),
+                })
+              }
             >
               Refresh verified billing
             </button>
