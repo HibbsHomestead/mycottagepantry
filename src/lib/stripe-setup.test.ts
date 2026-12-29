@@ -1,3 +1,4 @@
+import { liveStripeAccount } from '../../netlify/lib/stripe-live-catalog'
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({
@@ -37,7 +38,7 @@ it.each([true, false])(
     f.request.mockImplementation(async (_key: string, path: string) => {
       if (path === '/account')
         return {
-          id: 'acct_fixture',
+          id: liveStripeAccount,
           charges_enabled: chargesEnabled,
           details_submitted: true,
         }
@@ -57,7 +58,7 @@ it.each([true, false])(
       {
         ciphertext: 'encrypted',
         validated_at: new Date(),
-        account_id: 'acct_fixture',
+        account_id: liveStripeAccount,
         configuration: { hostedLaunchReady: true },
       },
       'live',
@@ -72,7 +73,7 @@ it('blocks live resource writes on previews and refuses changed accounts', async
   const row = {
     ciphertext: 'encrypted',
     validated_at: new Date(),
-    account_id: 'acct_fixture',
+    account_id: liveStripeAccount,
   }
   f.context = 'deploy-preview'
   await expect(setupStripeBilling(c, row, 'live')).rejects.toMatchObject({
@@ -92,7 +93,7 @@ it('reuses prices, stores webhook secret encrypted, and leaves activation and si
     release: vi.fn(),
   }
   f.request.mockImplementation(async (_key: string, path: string) => {
-    if (path === '/account') return { id: 'acct_fixture' }
+    if (path === '/account') return { id: liveStripeAccount }
     if (path.startsWith('/prices?')) return { data: [{ id: 'price_fixture' }] }
     if (path === '/billing_portal/configurations')
       return { id: 'bpc_fixture', valid: true }
@@ -107,7 +108,7 @@ it('reuses prices, stores webhook secret encrypted, and leaves activation and si
     {
       ciphertext: 'encrypted',
       validated_at: new Date(),
-      account_id: 'acct_fixture',
+      account_id: liveStripeAccount,
     },
     'live',
   )
@@ -155,7 +156,7 @@ it.each([
   async (destination) => {
     f.signing = 'whsec_fixture'
     f.request.mockImplementation(async (_key: string, path: string) => {
-      if (path === '/account') return { id: 'acct_fixture' }
+      if (path === '/account') return { id: liveStripeAccount }
       if (path.startsWith('/webhook_endpoints?')) return { data: [destination] }
       throw new Error('Unexpected resource write')
     })
@@ -166,7 +167,7 @@ it.each([
         {
           ciphertext: 'encrypted',
           validated_at: new Date(),
-          account_id: 'acct_fixture',
+          account_id: liveStripeAccount,
         },
         'test',
       ),
@@ -179,7 +180,7 @@ it.each([
 it('finds a manual destination on a later page, retains its secret and explains manual delivery verification', async () => {
   f.signing = 'whsec_fixture'
   f.request.mockImplementation(async (_key: string, path: string) => {
-    if (path === '/account') return { id: 'acct_fixture' }
+    if (path === '/account') return { id: liveStripeAccount }
     if (path === '/webhook_endpoints?limit=100')
       return {
         data: [
@@ -217,7 +218,7 @@ it('finds a manual destination on a later page, retains its secret and explains 
     {
       ciphertext: 'encrypted',
       validated_at: new Date(),
-      account_id: 'acct_fixture',
+      account_id: liveStripeAccount,
     },
     'test',
   )
@@ -234,7 +235,7 @@ it('finds a manual destination on a later page, retains its secret and explains 
 it('reports missing subscription events before creating resources for a manual destination', async () => {
   f.signing = 'whsec_fixture'
   f.request.mockImplementation(async (_key: string, path: string) => {
-    if (path === '/account') return { id: 'acct_fixture' }
+    if (path === '/account') return { id: liveStripeAccount }
     if (path === '/webhook_endpoints/we_manual')
       return {
         id: 'we_manual',
@@ -252,7 +253,7 @@ it('reports missing subscription events before creating resources for a manual d
       {
         ciphertext: 'encrypted',
         validated_at: new Date(),
-        account_id: 'acct_fixture',
+        account_id: liveStripeAccount,
         configuration: { webhookEndpoint: 'we_manual' },
       },
       'test',

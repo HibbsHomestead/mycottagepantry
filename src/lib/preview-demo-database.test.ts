@@ -14,8 +14,11 @@ vi.mock('@netlify/identity', () => ({
 }))
 import demo from '../../netlify/functions/demo.mts'
 import workspace from '../../netlify/functions/workspace.mts'
+import screenshotOven from '../../netlify/functions/screenshot-oven.mts'
+import * as platformAdmin from '../../netlify/lib/platform-admin-core'
 import { resolveAccountAccess } from '../../netlify/lib/account-access'
 import {
+  createDemo,
   demoEnabled,
   demoWorkspaceBlocked,
 } from '../../netlify/lib/demo-session'
@@ -405,4 +408,61 @@ it('resets only the current demo and cleans expired demos without permitting rea
   await expect(
     db.query('DELETE FROM ledger WHERE business_id=$1', [business]),
   ).rejects.toThrow('Inventory history is immutable')
+})
+
+it('keeps the private screenshot fixture isolated and read-only', async () => {
+  const { token } = await createDemo(runtime.client, undefined, true)
+  const cookie = 'cp_screenshot_session=' + token
+  const state = await read(cookie)
+  expect(state.settings[0].name).toBe('Sample Bakery')
+  expect(state.batches[0].lines).toHaveLength(3)
+  expect(state.bookkeeping[0].monthMoneyOut).toBeGreaterThan(0)
+  expect(state.bookkeeping[0].monthMoneyIn).toBeGreaterThan(0)
+  expect((await request(workspace, cookie, 'write')).status).toBe(403)
+  expect((await request(demo, cookie, 'reset', { confirm: true })).status).toBe(403)
+  const publicCookie = 'cp_demo_session=' + token
+  expect((await request(demo, publicCookie, undefined, {}, '?session=1')).status).toBe(200)
+  expect(await (await request(demo, publicCookie, undefined, {}, '?session=1')).json())
+    .toEqual({ active: false })
+
+  vi.stubEnv('CONTEXT', 'production')
+  try {
+    expect((await request(workspace, cookie)).status).toBe(401)
+    expect((await screenshotOven(new Request(origin, { method: 'POST' }))).status).toBe(404)
+  } finally {
+    vi.stubEnv('CONTEXT', 'deploy-preview')
+  }
+})
+
+it('requires a recently verified administrator and rotates only the screenshot session', async () => {
+  const adminOrigin = 'https://admin.mycottagepantry.com'
+  const reset = (cookie = '') => screenshotOven(new Request(adminOrigin + '/api/screenshot-oven', {
+    method: 'POST',
+    headers: { origin: adminOrigin, 'x-cp-admin': '1', 'content-type': 'application/json', cookie },
+    body: '{}',
+  }))
+  expect((await reset()).status).toBe(401)
+
+  const authorization = vi.spyOn(platformAdmin, 'requireAdmin').mockResolvedValue({
+    verified_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+    verification_method: 'totp',
+  } as Awaited<ReturnType<typeof platformAdmin.requireAdmin>>)
+  try {
+    expect((await reset()).status).toBe(403)
+    authorization.mockResolvedValue({
+      verified_at: new Date().toISOString(),
+      verification_method: 'totp',
+    } as Awaited<ReturnType<typeof platformAdmin.requireAdmin>>)
+    const start = await reset()
+    expect(start.status).toBe(200)
+    const cookie = start.headers.get('set-cookie')!.split(';')[0]
+    const refreshed = await reset(cookie)
+    expect(refreshed.status).toBe(200)
+    expect((await request(workspace, cookie)).status).toBe(401)
+    const newCookie = refreshed.headers.get('set-cookie')!.split(';')[0]
+    expect((await read(newCookie)).settings[0].name).toBe('Sample Bakery')
+    expect((await read(second)).settings[0].name).toBe('Cottage Pantry Demo Bakery')
+  } finally {
+    authorization.mockRestore()
+  }
 })

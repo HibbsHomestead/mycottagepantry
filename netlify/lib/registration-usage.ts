@@ -1,6 +1,11 @@
+import { freeFinanceWriteAllowed } from './free-finance-scope'
 import type { Item, Workspace } from '../../src/lib/domain'
 import { packagingLines, effectiveRecipeLines } from '../../src/lib/domain'
-import { proposedRecordLimits, type PlanId } from '../../src/lib/launch-plans'
+import {
+  planIncludes,
+  proposedRecordLimits,
+  type PlanId,
+} from '../../src/lib/launch-plans'
 import type { RegistrationClient } from './registration-core'
 const active = (item: Item) => item.active !== false && item.archived !== true
 export async function assertRegistrationQuota(
@@ -17,23 +22,18 @@ export async function assertRegistrationQuota(
       ? 'activeRecipes'
       : table === 'products'
         ? 'activeProducts'
-        : table === 'ingredients'
-          ? 'activeStockTrackedItems'
-          : null
+        : null
   if (!rule) return
   const limit = proposedRecordLimits[plan][rule]
   if (limit === null) return
-  const counts = (row: Item) =>
-    active(row) && (table !== 'ingredients' || row.trackInventory !== false)
   const { rows } = await client.query(
     `SELECT id,data FROM ${table} WHERE business_id=$1`,
     [org],
   )
-  const previous = rows.find((r) => r.id === item.id)?.data
-  if (!counts(item) || (previous && counts(previous))) return
-  if (rows.filter((r) => counts(r.data)).length >= limit)
+  if (!active(item) || rows.some((row) => row.id === item.id)) return
+  if (rows.filter((row) => active(row.data)).length >= limit)
     throw new Error(
-      `Free supports ${limit} active ${table === 'ingredients' ? 'stock-tracked items' : table}. Your existing records are preserved.`,
+      `Free supports ${limit} active ${table}. Archive an unused record or choose a paid plan to add another. Your existing records are preserved.`,
     )
 }
 export function assertTestWorkspaceAction(
@@ -55,6 +55,7 @@ export function assertTestWorkspaceAction(
     return
   }
   if (plan !== 'free') return
+  if (planIncludes(plan, 'finance') && freeFinanceWriteAllowed(body)) return
   const allowed = [
     'save',
     'ingredientUpdate',

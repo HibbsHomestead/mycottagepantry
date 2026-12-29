@@ -1,3 +1,7 @@
+import {
+  approvedLiveStripePrice,
+  liveStripeAccount,
+} from './stripe-live-catalog'
 import { randomUUID } from 'node:crypto'
 import { AdminError, type AdminClient } from './platform-admin-core'
 import type { AdminMetadata } from '../../src/lib/platform-admin-types'
@@ -5,6 +9,7 @@ import {
   launchPricing,
   planMonthlyCents,
   planBillable,
+  planVisible,
 } from '../../src/lib/launch-plans'
 import { deploymentRuntime } from './runtime-environment'
 import {
@@ -44,7 +49,10 @@ export async function setupStripeBilling(
   const credentials = openStripe(row.ciphertext, e)
   const { key } = credentials
   const account = await stripeRequest(key, '/account')
-  if (account.id !== row.account_id)
+  if (
+    account.id !== row.account_id ||
+    (e === 'live' && account.id !== liveStripeAccount)
+  )
     throw new AdminError(
       409,
       'ACCOUNT_CHANGED',
@@ -108,7 +116,24 @@ export async function setupStripeBilling(
   }
   const mappings: AdminMetadata = { ...configuration.mappings }
   for (const plan of launchPricing.plans.filter((p) => p.monthlyUsd > 0)) {
-    if (!planBillable(plan.id)) continue
+    if (!planBillable(plan.id) || !planVisible(plan.id)) continue
+    if (e === 'live') {
+      const price = approvedLiveStripePrice(plan.id)
+      if (!price)
+        throw new AdminError(
+          409,
+          'PRICE_REQUIRED',
+          'A reviewed Live Price is required.',
+        )
+      await validatedPrice(key, price, plan.id, e)
+      mappings[plan.id] = {
+        price,
+        purchase: stripeTierPurchasable(plan.id, e),
+        account: account.id,
+        verifiedAt: new Date().toISOString(),
+      }
+      continue
+    }
     const lookup = `cottage_pantry_${e}_${plan.id.replaceAll('-', '_')}_monthly_v1`
     const existing = await stripeRequest(
       key,

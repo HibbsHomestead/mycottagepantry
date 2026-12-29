@@ -1,7 +1,8 @@
+import { hasLegacyOvenPermission, legacyWorkspaceMutationRestriction } from '../lib/oven-authorization'
 import { labelFontMetrics } from '../../src/lib/label-font-metrics'
 import { handleAssortmentLabel } from '../lib/assortment-label-handler'
 import { squareSalesAction } from '../lib/square-sales-import'
-import { demoBusiness, demoRequested, demoWorkspaceBlocked, demoUnavailable } from '../lib/demo-session'
+import { demoBusiness, demoRequested, demoWorkspaceBlocked, demoUnavailable, screenshotDemoRequested } from '../lib/demo-session'
 import { demoWorkspaceSeed } from '../lib/demo-workspace-seed'
 import { handleBakingConverter } from '../lib/baking-converter-handler'
 import { supportedPrepYieldUnit } from '../../src/lib/prep-yield'
@@ -302,6 +303,7 @@ export default async (req: Request, context: Context) => {
         { status: 403 },
       )
   }
+  if (screenshotDemoRequested(req) && req.method !== 'GET') return demoUnavailable()
   if (demoRequested(req) && await demoWorkspaceBlocked(req)) return demoUnavailable()
   const suppliedSaveTrace = req.headers.get('X-Ingredient-Save-Trace') || ''
   const saveTrace = /^[a-f0-9-]{36}$/i.test(suppliedSaveTrace)
@@ -375,7 +377,7 @@ export default async (req: Request, context: Context) => {
     const sandbox = await demoBusiness(client, req)
     const user = sandbox
       ? { id: `demo-${sandbox.id}`, email: '', confirmedAt: new Date().toISOString(), roles: [] }
-      : await verifiedSession(req)
+      : screenshotDemoRequested(req) ? null : await verifiedSession(req)
     if (!user) {
       await client.query('ROLLBACK')
       return Response.json(
@@ -439,14 +441,7 @@ export default async (req: Request, context: Context) => {
         { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
       )
     }
-    if (
-      ![
-        'Owner',
-        'Manager',
-        'Production Staff',
-        'Read-only Accountant',
-      ].includes(role)
-    )
+    if (!hasLegacyOvenPermission(role, 'workspace'))
       throw new Error('Your oven role is not authorized.')
     const org = business.id
     const editorScope = createHash('sha256').update(org + ':' + user!.id).digest('hex')
@@ -518,7 +513,7 @@ export default async (req: Request, context: Context) => {
         return rejectDraft('Invalid draft reference.', 400)
       }
       if (!expectedEditorScope || resolvedAccess.suspended ||
-          !(role === 'Owner' || role === 'Manager' || (role === 'Production Staff' && kind === 'prep-list'))) {
+          !hasLegacyOvenPermission(role, kind === 'prep-list' ? 'prepListDraft' : 'editorDraft')) {
         return rejectDraft('Draft access unavailable.', 403)
       }
       const store = getStore({ name: 'workspace-editor-checkpoints', consistency: 'strong' })
@@ -697,7 +692,7 @@ export default async (req: Request, context: Context) => {
         .digest('hex')
     }
     function workspaceForDevice(workspace: Workspace): Workspace {
-      if (role === 'Production Staff') {
+      if (hasLegacyOvenPermission(role, 'workspaceProductionOnly')) {
         workspace = { ...workspace }
         for (const table of [
           ...financeTables,
@@ -737,7 +732,7 @@ export default async (req: Request, context: Context) => {
         : null
       return {
         ...workspace,
-        bookkeeping: ['Owner', 'Manager', 'Read-only Accountant'].includes(role)
+        bookkeeping: hasLegacyOvenPermission(role, 'workspaceFinanceRead')
           ? [
               {
                 ...bookSummary(
@@ -815,7 +810,7 @@ export default async (req: Request, context: Context) => {
             s.pantryNavigationPreferences?.[user?.id || 'demo'] !== false
           delete view.pantryNavigationPreferences
           delete view.priceSearchCaches
-          if (role !== 'Owner') delete view.priceSearchConnection
+          if (!hasLegacyOvenPermission(role, 'ownerOnly')) delete view.priceSearchConnection
           delete view.priceSearchRequests
           delete view.assistantRequests
           delete view.assistantConnections
@@ -1357,9 +1352,10 @@ export default async (req: Request, context: Context) => {
     if (sandbox && !state.settings.length) {
       // Provision once under the workspace lock, in the same transaction. A
       // failed seed rolls back completely; normal page loads never reseed it.
-      Object.assign(state, demoWorkspaceSeed())
+      Object.assign(state, demoWorkspaceSeed(screenshotDemoRequested(req)))
       for (const table of ['settings', 'units', 'vendors', 'ingredients', 'recipes',
-        'products', 'ledger', 'batches', 'sales', 'orders', 'expenses', 'activity', 'label_templates']) {
+        'products', 'ledger', 'batches', 'sales', 'orders', 'expenses', 'activity', 'label_templates',
+        ...(screenshotDemoRequested(req) ? ['journals'] : [])]) {
         for (const item of state[table] || []) await save(table, item, true)
       }
     }
@@ -1440,7 +1436,7 @@ export default async (req: Request, context: Context) => {
       })
     }
     if (requestUrl.searchParams.has('productVendors')) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('Only an Owner or Manager can select product vendors.')
       let vendor: Item | undefined
       if (req.method === 'POST') {
@@ -1529,7 +1525,7 @@ export default async (req: Request, context: Context) => {
         save,
       })
     if (requestUrl.searchParams.has('productImport')) {
-      if (req.method !== 'POST' || !['Owner', 'Manager'].includes(role))
+      if (req.method !== 'POST' || !hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('Only an Owner or Manager can import product details.')
       if (Number(req.headers.get('content-length') || 0) > 10000)
         throw new Error('Product request is too large.')
@@ -1546,7 +1542,7 @@ export default async (req: Request, context: Context) => {
       )
     }
     if (requestUrl.searchParams.has('priceSearchStatus')) {
-      if (role !== 'Owner') {
+      if (!hasLegacyOvenPermission(role, 'ownerOnly')) {
         await client.query('ROLLBACK')
         return Response.json(
           { error: 'Only an Owner can manage price comparison setup.' },
@@ -1662,7 +1658,7 @@ export default async (req: Request, context: Context) => {
       if (!ingredient) throw new Error('Choose an ingredient in this oven.')
       const settings = state.settings[0]
       const previous = settings.priceSearchCaches?.[ingredient.id]
-      const canSearch = ['Owner', 'Manager'].includes(role)
+      const canSearch = hasLegacyOvenPermission(role, 'workspaceManagement')
       if (req.method === 'GET') {
         await client.query('COMMIT')
         return Response.json(
@@ -1872,7 +1868,7 @@ export default async (req: Request, context: Context) => {
       )
     }
     if (req.method === 'GET' && requestUrl.searchParams.has('receiptFile')) {
-      if (!['Owner', 'Manager', 'Read-only Accountant'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceFinanceRead'))
         throw new Error(
           'Your role does not include access to business receipts.',
         )
@@ -1921,7 +1917,7 @@ export default async (req: Request, context: Context) => {
       })
     }
     if (req.method === 'POST' && requestUrl.searchParams.has('receiptUpload')) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('An Owner or Manager can upload receipts.')
       let form: FormData
       if (requestUrl.searchParams.has('productImage')) {
@@ -2102,7 +2098,7 @@ export default async (req: Request, context: Context) => {
       })
     }
     if (req.method === 'POST' && requestUrl.searchParams.has('fontUpload')) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('Only an Owner or Manager can upload fonts.')
       if (state.font_assets.length >= 100)
         throw new Error('This oven already has 100 uploaded font files.')
@@ -2215,7 +2211,7 @@ export default async (req: Request, context: Context) => {
       })
     }
     async function saveBusinessLogo(assetId: string, alt: unknown, fit: unknown) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('Only an Owner or Manager can change the business logo.')
       if (assetId && !state.graphic_assets.some((asset) => asset.id === assetId && businessLogoTypes.includes(asset.fileType) && !asset.mockup))
         throw new Error('Choose a PNG, JPG, or WebP logo from this oven.')
@@ -2292,7 +2288,7 @@ export default async (req: Request, context: Context) => {
       (requestUrl.searchParams.has('upload') ||
         requestUrl.searchParams.has('productImage'))
     ) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('Only an Owner or Manager can upload graphics.')
       if (Number(req.headers.get('content-length') || 0) > 6000000)
         throw new Error('Use an image smaller than 5 MB.')
@@ -2484,7 +2480,7 @@ export default async (req: Request, context: Context) => {
       req.method === 'GET' &&
       requestUrl.searchParams.has('printerCertificate')
     ) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('An Owner or Manager must set up direct printing.')
       await client.query('COMMIT')
       return Response.json(
@@ -2496,7 +2492,7 @@ export default async (req: Request, context: Context) => {
       )
     }
     if (req.method === 'POST' && requestUrl.searchParams.has('printerSign')) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('An Owner or Manager must authorize direct printing.')
       const input = await req.json(),
         settings = state.settings[0]
@@ -2576,7 +2572,7 @@ export default async (req: Request, context: Context) => {
       })
     }
     if (req.method === 'POST' && requestUrl.searchParams.has('printerTest')) {
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('An Owner or Manager must prepare a test label.')
       if (!qzConfigured())
         throw new Error(
@@ -2615,7 +2611,7 @@ export default async (req: Request, context: Context) => {
     }
     if (req.method === 'POST' && requestUrl.searchParams.has('labelPdf')) {
       const templateStart = performance.now()
-      if (!['Owner', 'Manager'].includes(role))
+      if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
         throw new Error('Only an Owner or Manager can prepare print exports.')
       const data = await req.json(),
         template = state.label_templates.find((t) => t.id === data.templateId)
@@ -2949,30 +2945,10 @@ export default async (req: Request, context: Context) => {
         ].includes(action)
       )
         throw new Error('Use the reviewed inventory count workflow.')
-      if (
-        role === 'Read-only Accountant' &&
-        !['pantrySort', 'pantryView', 'shelfMedia'].includes(action)
-      )
+      const mutationRestriction = legacyWorkspaceMutationRestriction(role, action)
+      if (mutationRestriction === 'read-only')
         throw new Error('Your role has read-only access.')
-      if (
-        role === 'Production Staff' &&
-        ![
-          'complete',
-          'productionComplete',
-          'productionRecordActuals',
-          'productionBasketPreview',
-          'productionChecklist',
-          'receive',
-          'adjust',
-          'pantrySort',
-          'pantryView',
-          'shelfMedia',
-          'rapidInventoryCount',
-          'inventoryCountStart',
-          'inventoryCountLine',
-          'inventoryCountComplete',
-        ].includes(action)
-      )
+      if (mutationRestriction === 'management-required')
         throw new Error('This action requires an Owner or Manager.')
       const today = ovenToday(state.settings[0])
       if (action === 'save' && table === 'products') {
@@ -2991,7 +2967,7 @@ export default async (req: Request, context: Context) => {
           actor: user?.id || 'Demo owner',
         })
       if (action === 'ingredientAllergenSource') {
-        if (table !== 'ingredients' || !['Owner', 'Manager'].includes(role))
+        if (table !== 'ingredients' || !hasLegacyOvenPermission(role, 'workspaceManagement'))
           throw new Error('Only an Owner or Manager can review ingredient sources.')
         const ingredient = state.ingredients.find((entry) => entry.id === data?.id && !entry.archived && !['packaging', 'supply', 'material', 'fabric'].includes(entry.usedAs))
         if (!ingredient || data.expectedUpdatedAt !== ingredient.updatedAt)
@@ -3004,7 +2980,7 @@ export default async (req: Request, context: Context) => {
         await save('ingredients', updated)
         await audit('Ingredient allergen source reviewed', ingredient.name, { ingredientId: ingredient.id, previousVersion: ingredient.updatedAt, reviewed: updated.reviewed })
       } else if (action === 'labelProductStandardFormat') {
-        if (table !== 'products' || !['Owner', 'Manager'].includes(role)) throw new Error('Only an Owner or Manager can change the product’s label format.')
+        if (table !== 'products' || !hasLegacyOvenPermission(role, 'workspaceManagement')) throw new Error('Only an Owner or Manager can change the product’s label format.')
         const product = state.products.find((entry) => entry.id === data?.id && !entry.archived)
         if (!product) throw new Error('Choose a saved product in this oven.')
         const merge = resolveLabelData(state, { kind: 'product', id: product.id }).ingredientMerge
@@ -3018,7 +2994,7 @@ export default async (req: Request, context: Context) => {
         productReviewSaved = true
         await audit('Product label format updated', product.name, { productId: product.id, ...patch })
       } else if (action === 'productAllergenSelection') {
-        if (table !== 'products' || !['Owner', 'Manager'].includes(role))
+        if (table !== 'products' || !hasLegacyOvenPermission(role, 'workspaceManagement'))
           throw new Error('Only an Owner or Manager can save product allergens.')
         const product = state.products.find((entry) => entry.id === data?.id && !entry.archived)
         if (!product || product.workflow === 'kit' || resolveLabelData(state, { kind: 'product', id: product.id }).nonFood)
@@ -3028,7 +3004,7 @@ export default async (req: Request, context: Context) => {
         productReviewSaved = true
         await audit('Product allergens updated', product.name, { productId: product.id, before: product.allergenSelection || null, after: allergenSelection })
       } else if (action === 'productAllergenReview' || action === 'productAllergenMapping') {
-        if (table !== 'products' || !['Owner', 'Manager'].includes(role)) throw new Error('Only an Owner or Manager can review product allergens.')
+        if (table !== 'products' || !hasLegacyOvenPermission(role, 'workspaceManagement')) throw new Error('Only an Owner or Manager can review product allergens.')
         const product = state.products.find((entry) => entry.id === data?.id && !entry.archived)
         if (!product) throw new Error('Choose a saved food product in this oven.')
         const review = resolveLabelData(state, { kind: 'product', id: product.id }).allergenReview
@@ -3054,7 +3030,7 @@ export default async (req: Request, context: Context) => {
           await audit('Product allergens reviewed', product.name, { productId: product.id, before: product.allergenReview || null, after: saved })
         }
       } else if (['priceTaxDefault', 'priceTaxPreview', 'priceTaxApply'].includes(action)) {
-        if (table !== 'settings' || !['Owner', 'Manager'].includes(role))
+        if (table !== 'settings' || !hasLegacyOvenPermission(role, 'workspaceManagement'))
           throw new Error('Only an Owner or Manager can manage price tax treatment.')
         const business = state.settings[0]
         if (action === 'priceTaxDefault') {
@@ -3130,7 +3106,7 @@ export default async (req: Request, context: Context) => {
       }
       if (
         String(action).startsWith('financeBook') &&
-        !['Owner', 'Manager'].includes(role)
+        !hasLegacyOvenPermission(role, 'workspaceManagement')
       )
         throw new Error(
           'Only an Owner or Manager can change bookkeeping records.',
@@ -3193,7 +3169,7 @@ export default async (req: Request, context: Context) => {
           'Use the Production board to plan basket contents and assembly.',
         )
       if (['squareApiImport','squareStage','squareReview','squareCommit','squareUndo'].includes(action)) {
-        if (!['Owner','Manager'].includes(role)) throw new Error('Only an Owner or Manager can import or undo sales.')
+        if (!hasLegacyOvenPermission(role, 'workspaceManagement')) throw new Error('Only an Owner or Manager can import or undo sales.')
         await squareSalesAction(action, data, { state, client, org, save, audit, actor: user?.id || 'Demo owner' })
       } else if (['itemDeleteCheck', 'itemDelete', 'itemArchive'].includes(action)) {
         const check = await handleItemDeletion(action, table, data, { client, org, role, state, audit })
@@ -3206,7 +3182,7 @@ export default async (req: Request, context: Context) => {
       } else if (priceTaxResult || productReviewSaved) {
         // These changes were validated and written under the business lock.
       } else if (['stockPrepPost', 'stockPrepReverse'].includes(action)) {
-        if (table !== 'ingredients' || !['Owner', 'Manager'].includes(role))
+        if (table !== 'ingredients' || !hasLegacyOvenPermission(role, 'workspaceManagement'))
           throw new Error('Only an Owner or Manager can prepare or reverse this item’s stock.')
         await handleStockPrep(action, data, { ...stockContext(), audit })
       } else if (action === 'inventoryMarkReviewed') {
@@ -3284,7 +3260,7 @@ export default async (req: Request, context: Context) => {
         await handleProduction(action, table, data, {
           ...stockContext(),
           audit,
-          canOverrideBasket: ['Owner', 'Manager'].includes(role),
+          canOverrideBasket: hasLegacyOvenPermission(role, 'workspaceManagement'),
           allowBasketDeficit: (id) => { basketDeficitWrites.add(id) },
           basketPreview: (preview) => { basketPreview = preview },
           assertProductAccess: (product) => {
@@ -3521,7 +3497,7 @@ export default async (req: Request, context: Context) => {
           await save('inventory_counts', session)
         }
       } else if (action === 'productRecipeLink') {
-        if (!['Owner', 'Manager'].includes(role))
+        if (!hasLegacyOvenPermission(role, 'workspaceManagement'))
           throw new Error(
             'An Owner or Manager must manage product recipe links.',
           )
@@ -3733,7 +3709,7 @@ export default async (req: Request, context: Context) => {
         )
         if (
           !currentMembership.rows.some((member: { role: string }) =>
-            ['Owner', 'Manager'].includes(member.role),
+            hasLegacyOvenPermission(member.role, 'workspaceManagement'),
           )
         )
           throw new Error(
@@ -4441,7 +4417,7 @@ export default async (req: Request, context: Context) => {
         })
         await audit('Brand kit saved', data.name)
       } else if (action === 'labelAssortment') {
-        if (!['Owner', 'Manager'].includes(role) || !user || data.expectedScope !== createHash('sha256').update(org + ':' + user.id).digest('hex'))
+        if (!hasLegacyOvenPermission(role, 'workspaceManagement') || !user || data.expectedScope !== createHash('sha256').update(org + ':' + user.id).digest('hex'))
           throw new Error('Reopen Labels in the correct oven as an Owner or Manager.')
         const hash = (key: string) => createHash('sha256').update(key).digest('hex')
         let result: Record<string, unknown>
@@ -4507,7 +4483,7 @@ export default async (req: Request, context: Context) => {
         await client.query('COMMIT')
         return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
       } else if (action === 'assortmentLabel') {
-        if (table !== 'label_print_jobs' || !['Owner', 'Manager'].includes(role))
+        if (table !== 'label_print_jobs' || !hasLegacyOvenPermission(role, 'workspaceManagement'))
           throw new Error('An Owner or Manager must manage assortment labels.')
         await handleAssortmentLabel(state, data, user?.id || 'Demo owner', save)
       } else if (action === 'labelPrint') {

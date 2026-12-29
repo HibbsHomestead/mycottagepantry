@@ -25,7 +25,7 @@ it('keeps approved paid prices, proposed Free, total seats and closed commercial
   ).toEqual([
     ['Free', 0, 5],
     ['Mixing Bowl', 10, 5],
-    ['Baker’s Bench', 20, 5],
+    ['Baker’s Bench', 15, 5],
     ['Cottage Kitchen', 30, 5],
     ['Cottage Mercantile', 40, 6],
   ])
@@ -33,7 +33,7 @@ it('keeps approved paid prices, proposed Free, total seats and closed commercial
     launchPricing.plans.map((p) => [p.id, p.assignable, p.publication]),
   ).toEqual([
     ['free', true, 'draft'],
-    ['mixing-bowl', true, 'draft'],
+    ['mixing-bowl', true, 'unpublished_draft'],
     ['bakers-bench', true, 'draft'],
     ['cottage-kitchen', true, 'draft'],
     ['cottage-mercantile', true, 'published'],
@@ -58,11 +58,7 @@ it('keeps the entire verified solo-business core in every paid proposal without 
     'cottage-kitchen',
     'cottage-mercantile',
   ] as const) {
-    expect(Object.values(proposedRecordLimits[plan])).toEqual([
-      null,
-      null,
-      null,
-    ])
+    expect(Object.values(proposedRecordLimits[plan])).toEqual([null, null])
     for (const feature of [
       'costRecords',
       'recipeCosting',
@@ -85,11 +81,10 @@ it('keeps the entire verified solo-business core in every paid proposal without 
     }
   }
 })
-it('defines Free separately from paid scope and never counts cost-only records as stock-tracked items', () => {
+it('sets Free record caps separately from paid scope', () => {
   expect(proposedRecordLimits.free).toEqual({
-    activeRecipes: 5,
-    activeProducts: 5,
-    activeStockTrackedItems: 10,
+    activeRecipes: 25,
+    activeProducts: 25,
   })
   expect(proposedRecordLimits.free).not.toHaveProperty('costRecords')
   for (const feature of [
@@ -102,14 +97,11 @@ it('defines Free separately from paid scope and never counts cost-only records a
     'production',
     'standardLabels',
     'dataExport',
-  ] as const)
-    expect(planIncludes('free', feature)).toBe(true)
-  for (const feature of [
     'finance',
     'taxReports',
-    'labels',
-    'recipeImport',
   ] as const)
+    expect(planIncludes('free', feature)).toBe(true)
+  for (const feature of ['labels', 'recipeImport'] as const)
     expect(planIncludes('free', feature)).toBe(false)
   expect(
     entitlementDecision(
@@ -317,4 +309,28 @@ it('classifies indirect craft/resale paths from stored records and keeps restric
       body: { action: 'fabricRemnant' },
     }),
   ).not.toThrow()
+})
+
+it('allows basic Free finance without opening other finance writes', () => {
+  const access = { state: 'free_active', plan: 'free', write: true } as const
+  const decide = (body: Parameters<typeof planGateDecision>[1]['body']) =>
+    planGateDecision(access, {
+      method: 'POST',
+      url: new URL('https://example.invalid/api/workspace'),
+      body,
+    }).allowed
+
+  expect(decide({ action: 'simpleSale', table: 'sales' })).toBe(true)
+  expect(decide({ action: 'save', table: 'expenses' })).toBe(true)
+  expect(decide({ action: 'financeEntry', data: { kind: 'expense' } })).toBe(
+    true,
+  )
+  expect(decide({ action: 'financeBookEntry', data: { kind: 'income' } })).toBe(
+    true,
+  )
+  expect(
+    decide({ action: 'financeBookEntry', data: { kind: 'invoice' } }),
+  ).toBe(false)
+  expect(decide({ action: 'squareStage' })).toBe(false)
+  expect(decide({ action: 'import', table: 'sales', rows: [] })).toBe(false)
 })

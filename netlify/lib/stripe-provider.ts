@@ -1,4 +1,8 @@
 import {
+  approvedLiveStripePrice,
+  liveStripeAccount,
+} from './stripe-live-catalog'
+import {
   createCipheriv,
   createDecipheriv,
   createHash,
@@ -18,6 +22,7 @@ import type { AdminMetadata } from '../../src/lib/platform-admin-types'
 import {
   launchPricing,
   planMonthlyCents,
+  planVisible,
   planBillable,
 } from '../../src/lib/launch-plans'
 import { limitedBody } from './support-core'
@@ -36,10 +41,81 @@ export function stripeTierPurchasable(plan: unknown, e: StripeEnvironment) {
   return (
     !!tier &&
     planBillable(plan) &&
+    planVisible(plan) &&
     tier.users !== null &&
     (e === 'test' || tier.stripeLiveApproved)
   )
 }
+/** New purchases use the reviewed Live catalog only on its verified account.
+ * Historical Checkout and subscription reconciliation use their durable Price IDs. */
+export function stripePurchaseMapping(
+  row: AdminMetadata | undefined,
+  plan: string,
+  e: StripeEnvironment,
+) {
+  if (e === 'test') return row?.configuration?.mappings?.[plan]
+  const price = approvedLiveStripePrice(plan)
+  if (!price || row?.account_id !== liveStripeAccount || !row.validated_at)
+    return undefined
+  return {
+    price,
+    purchase: row.configuration?.mappings?.[plan]?.purchase !== false,
+    verifiedAt: '2026-12-29',
+    account: liveStripeAccount,
+  }
+}
+
+export function stripePurchaseWebhookReady(
+  row: AdminMetadata | undefined,
+  e: StripeEnvironment,
+) {
+  return (
+    !!row?.webhook_verified_at &&
+    (e === 'test' || !!row.configuration?.webhookEndpoint)
+  )
+}
+export async function assertReviewedLiveStripeDestination(
+  row: AdminMetadata,
+  e: StripeEnvironment,
+) {
+  if (e !== 'live') return
+  const id = row.configuration?.webhookEndpoint
+  const endpoint = stripeEndpoint(e)
+  const { key, signing } = openStripe(row.ciphertext, e)
+  if (
+    !endpoint ||
+    !signing ||
+    !stripePurchaseWebhookReady(row, e) ||
+    typeof id !== 'string' ||
+    !/^we_[A-Za-z0-9]+$/.test(id)
+  )
+    throw new AdminError(
+      409,
+      'WEBHOOK_NOT_READY',
+      'Verify signed Live webhook delivery before opening checkout.',
+    )
+  const [account, destination] = await Promise.all([
+    stripeRequest(key, '/account'),
+    stripeRequest(key, '/webhook_endpoints/' + id),
+  ])
+  if (
+    account.id !== liveStripeAccount ||
+    destination.livemode !== true ||
+    destination.status !== 'enabled' ||
+    destination.url !== endpoint ||
+    !Array.isArray(destination.enabled_events) ||
+    (!destination.enabled_events.includes('*') &&
+      stripeEventsRequired.some(
+        (event) => !destination.enabled_events.includes(event),
+      ))
+  )
+    throw new AdminError(
+      409,
+      'WEBHOOK_NOT_READY',
+      'The reviewed Live account and webhook destination need verification.',
+    )
+}
+
 export function stripePortalMatchesPolicy(
   configuration: AdminMetadata,
   e: StripeEnvironment,
@@ -258,7 +334,7 @@ export async function stripeSettings(
   // Hosting configuration authorizes a one-time bootstrap on the trusted deployed
   // environment. The row lock serializes concurrent requests; clients cannot
   // choose credentials, destinations, prices, or activation through this path.
-  if (stripeEndpoint(e)) {
+  if (e === 'test' && stripeEndpoint(e)) {
     // Resource setup must not roll back a successfully verified connection.
     await c.query('SAVEPOINT stripe_hosting_setup')
     try {
@@ -304,8 +380,12 @@ export function stripePriceIssue(
   price: AdminMetadata,
   planId: string,
   e: StripeEnvironment,
+  recordedMonthlyCents?: number,
 ) {
   if (!planBillable(planId)) return 'Unknown paid tier'
+  const approved = e === 'live' ? approvedLiveStripePrice(planId) : undefined
+  if (recordedMonthlyCents === undefined && approved && price.id !== approved)
+    return 'Price does not match the reviewed Live catalog'
   if (price.livemode !== (e === 'live')) return 'Wrong environment'
   if (
     !price.active ||
@@ -317,7 +397,7 @@ export function stripePriceIssue(
     return 'An active monthly licensed recurring price is required'
   if (
     price.currency !== 'usd' ||
-    price.unit_amount !== planMonthlyCents(planId) ||
+    price.unit_amount !== (recordedMonthlyCents ?? planMonthlyCents(planId)) ||
     price.billing_scheme !== 'per_unit' ||
     price.transform_quantity
   )
@@ -325,7 +405,8 @@ export function stripePriceIssue(
   if (
     typeof price.product !== 'object' ||
     !price.product.active ||
-    price.product.metadata?.cottage_pantry_tier !== planId
+    ((!approved || price.id !== approved) &&
+      price.product.metadata?.cottage_pantry_tier !== planId)
   )
     return 'Set product metadata cottage_pantry_tier to the exact tier ID'
   return null
@@ -335,13 +416,14 @@ export async function validatedPrice(
   priceId: string,
   plan: string,
   e: StripeEnvironment,
+  recordedMonthlyCents?: number,
 ) {
   if (!/^price_[A-Za-z0-9]+$/.test(priceId))
     throw new AdminError(400, 'PRICE_INVALID', 'A Stripe Price ID is required.')
   const price = await stripeRequest(key, `/prices/${priceId}`)
   if (typeof price.product === 'string')
     price.product = await stripeRequest(key, '/products/' + price.product)
-  const issue = stripePriceIssue(price, plan, e)
+  const issue = stripePriceIssue(price, plan, e, recordedMonthlyCents)
   if (issue) throw new AdminError(409, 'PRICE_INVALID', issue)
   return price
 }
@@ -599,6 +681,12 @@ export async function stripeAdminAction(
         'TIER_INCOMPLETE',
         'This tier is not approved for purchase or its user allowance is unresolved.',
       )
+    if (e === 'live' && row.account_id !== liveStripeAccount)
+      throw new AdminError(
+        409,
+        'ACCOUNT_CHANGED',
+        'Connect the reviewed Live Stripe account.',
+      )
     const { key } = openStripe(row.ciphertext, e)
     await validatedPrice(key, input.price, input.plan, e)
     config.mappings = {
@@ -661,11 +749,13 @@ export async function stripeAdminAction(
     const missing = [
       (!row.validated_at || config.apiError) &&
         'a successful API connection test',
-      !row.webhook_verified_at && 'verified signed webhook delivery',
+      !stripePurchaseWebhookReady(row, e) && 'verified signed webhook delivery',
       !stripeEndpoint(e) && 'a supported deployed webhook endpoint',
       !config.policy && 'approved billing policies',
-      !Object.values(config.mappings || {}).some(
-        (m) => !!(m as AdminMetadata)?.purchase,
+      !launchPricing.plans.some(
+        (plan) =>
+          stripeTierPurchasable(plan.id, e) &&
+          !!stripePurchaseMapping(row, plan.id, e)?.purchase,
       ) &&
         'an approved recurring Price mapping with purchase availability enabled',
     ].filter(Boolean)
@@ -694,6 +784,7 @@ export async function stripeAdminAction(
           'CUTOVER_REVIEW_REQUIRED',
           'Complete test checkout, access and portal evidence; review existing subscriber records and record the activation decision on production before activation.',
         )
+      await assertReviewedLiveStripeDestination(row, e)
       config.subscriberReview = input.subscriberReview
       config.liveCheckoutApprovedAt = new Date().toISOString()
       delete config.launchDisabled

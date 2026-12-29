@@ -24,6 +24,9 @@ import {
   stripeEndpoint,
   validatedPrice,
   stripeTierPurchasable,
+  stripePurchaseMapping,
+  assertReviewedLiveStripeDestination,
+  stripePurchaseWebhookReady,
   stripeCheckoutEnabled,
   stripePortalMatchesPolicy,
   type StripeEnvironment,
@@ -194,10 +197,16 @@ export async function stripeCheckout(
   input: { environment: StripeEnvironment; plan: string; confirmed: boolean },
   prepareOnly = false,
 ) {
-  const member = await owner(c, actor),
-    e = input.environment
+  const e = input.environment
+  if (!stripeTierPurchasable(input.plan, e))
+    throw new RegistrationError(
+      409,
+      'CHECKOUT_DISABLED',
+      'This plan is no longer offered for checkout.',
+    )
+  const member = await owner(c, actor)
   const row = await stripeSettings(c, e, true)
-  const mapping = row?.configuration?.mappings?.[input.plan]
+  const mapping = stripePurchaseMapping(row, input.plan, e)
   const tier = launchPricing.plans.find((p) => p.id === input.plan)
   const billing = (
     await c.query(
@@ -228,13 +237,12 @@ export async function stripeCheckout(
     !stripeCheckoutEnabled(row, e) ||
     !row.validated_at ||
     row.configuration?.apiError ||
-    !row.webhook_verified_at ||
+    !stripePurchaseWebhookReady(row, e) ||
     !row.configuration?.policy ||
     !mapping?.purchase ||
     !mapping?.verifiedAt ||
     mapping?.account !== row.account_id ||
     !tier ||
-    !stripeTierPurchasable(input.plan, e) ||
     (e === 'test' && !testAllowed) ||
     !stripeEndpoint(e)
   )
@@ -243,6 +251,7 @@ export async function stripeCheckout(
       'CHECKOUT_DISABLED',
       'This tier or environment is not approved for checkout. Existing business access remains unchanged.',
     )
+  await assertReviewedLiveStripeDestination(row, e)
   const blocked = await checkoutBlock(c, member.id, billing)
   if (blocked) throw new RegistrationError(409, blocked.code, blocked.reason)
   const usage = await stripeSeatUsage(c, member.id)
@@ -260,7 +269,11 @@ export async function stripeCheckout(
   ).rows[0]
   const { key } = openStripe(row.ciphertext, e)
   if (attempt) {
-    if (attempt.environment !== e || attempt.plan_id !== input.plan)
+    if (
+      attempt.environment !== e ||
+      attempt.plan_id !== input.plan ||
+      attempt.price_id !== mapping.price
+    )
       throw new RegistrationError(
         409,
         'CHECKOUT_EXISTS',
@@ -426,7 +439,13 @@ export async function reconcileStripeCheckout(c: AdminClient, attempt: any) {
       'Stripe reported the scheduled lower tier before its approved effective date. Current paid access was preserved for review.',
     )
   if (currentPrice !== attempt.price_id || priceChange)
-    await validatedPrice(key, currentPrice, currentPlan, attempt.environment)
+    await validatedPrice(
+      key,
+      currentPrice,
+      currentPlan,
+      attempt.environment,
+      priceChange?.preview?.toMonthlyCents,
+    )
   const scheduled = changes.find(
     (change) =>
       change.kind === 'downgrade' &&

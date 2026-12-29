@@ -5,6 +5,8 @@ import {
   demoCookie,
   demoEnabled,
   demoRequested,
+  screenshotDemoEnabled,
+  screenshotDemoRequested,
 } from '../lib/demo-session'
 
 export default async (request: Request) => {
@@ -14,7 +16,8 @@ export default async (request: Request) => {
     !new URL(request.url).searchParams.has('session')
   )
     return Response.json({ enabled: demoEnabled() }, { headers })
-  if (!demoEnabled())
+  const screenshot = screenshotDemoRequested(request)
+  if (screenshot ? !screenshotDemoEnabled() : !demoEnabled())
     return Response.json(
       { error: 'Demo access is disabled on this deployment.' },
       { status: 404, headers },
@@ -29,6 +32,13 @@ export default async (request: Request) => {
     )
   const body =
     request.method === 'POST' ? await request.json().catch(() => null) : null
+  if (screenshot && request.method === 'POST') {
+    if (body?.action === 'exit' && origin === new URL(request.url).origin)
+      return Response.json({ ok: true }, {
+        headers: { ...headers, 'Set-Cookie': demoCookie('', request, true, true) },
+      })
+    return Response.json({ error: 'Use the private screenshot session controls.' }, { status: 403, headers })
+  }
   if (
     request.method === 'POST' &&
     !['enter', 'reset', 'exit'].includes(body?.action)

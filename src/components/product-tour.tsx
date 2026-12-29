@@ -1,6 +1,6 @@
 import { WorkspaceBackground } from './workspace-background'
 import { PublicPhotoHero } from './public-photo-hero'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BackToTop } from './back-to-top'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowRight, Expand, X } from 'lucide-react'
@@ -68,7 +68,7 @@ const sections = [
       'A recipe makes four loaves. Link it to your existing single-loaf product and review the output-to-selling-unit relationship.',
     note: 'Source formats vary. Review every import; some pages need pasted text or manual entry. Automatic PDF and image reading are unavailable.',
     image: 'recipes',
-    alt: 'Current Recipes & Designs list showing demonstration white bread and other recipes with batch and per-unit costs',
+    alt: 'White bread recipe detail with demonstration ingredients and per-loaf cost',
     availability: [
       { label: 'Recipes & links', feature: 'productPricing' },
       { label: 'Reviewed import', feature: 'recipeImport' },
@@ -90,7 +90,7 @@ const sections = [
       'Plan two batches of the four-loaf recipe. Planning leaves stock unchanged; completing the run records actual usage and output.',
     note: 'Review every required item and conversion before completion. Batch workflows mixing tracked and untracked stock are still under review. Advanced multi-batch planning is not available.',
     image: 'production',
-    alt: 'Current Production Runs showing demonstration batch history, planned batches and ingredient stock checks',
+    alt: 'Production Kanban with sample cards in Planned, Ingredients and Made, alongside the Done column',
     availability: [{ label: 'Individual batches', feature: 'production' }],
   },
   {
@@ -131,7 +131,7 @@ const sections = [
       'Record the loaves sold and the market fee. Review those records and export the relevant tax-period information.',
     note: 'Reports reflect the records entered and their calculation basis; not every report has date filtering. Tax exports do not file returns. Live sales sync and bank synchronization are unavailable.',
     image: 'finances',
-    alt: 'Actual Finance Tax Center with demonstration records, date-range selection and CSV report export',
+    alt: 'Finance Register with a demonstration market sale and stall fee',
     availability: [
       { label: 'Financial records & reports', feature: 'finance' },
     ],
@@ -211,13 +211,13 @@ function FeatureScreenshot({
       <source
         media="(max-width: 780px)"
         srcSet={`/screenshots/features-${image}-mobile.webp`}
-        width="390"
-        height="693"
+        width="1440"
+        height="960"
       />
       <img
         src={`/screenshots/features-${image}.webp`}
-        width="1000"
-        height="750"
+        width="2880"
+        height="1920"
         alt={alt}
         loading={lazy ? 'lazy' : 'eager'}
       />
@@ -258,6 +258,42 @@ const questions = [
 ] as const
 
 export function ProductTour() {
+  const navigation = useRef<HTMLElement>(null)
+  const [active, setActive] = useState<string>('costing')
+
+  useEffect(() => {
+    const nav = navigation.current
+    if (!nav) return
+    const modules = sections.map(({ id }) => document.getElementById(id))
+    const update = () => {
+      const cutoff = nav.getBoundingClientRect().bottom + 28
+      let current: string = sections[0].id
+      for (const module of modules) {
+        if (module && module.getBoundingClientRect().top <= cutoff) {
+          current = module.id
+        }
+      }
+      setActive(current)
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+
+  useEffect(() => {
+    const nav = navigation.current
+    const item = nav?.querySelector('[aria-current="location"]')
+    if (!nav || !item) return
+    const bounds = nav.getBoundingClientRect()
+    const pill = item.getBoundingClientRect()
+    if (pill.left < bounds.left) nav.scrollLeft += pill.left - bounds.left - 8
+    if (pill.right > bounds.right) nav.scrollLeft += pill.right - bounds.right + 8
+  }, [active])
+
   return (
     <>
       <PublicPhotoHero>
@@ -285,11 +321,16 @@ export function ProductTour() {
         </p>
       </PublicPhotoHero>
       <nav
+        ref={navigation}
         className="tour-navigation public-width"
         aria-label="Product tour sections"
       >
         {sections.map((s, index) => (
-          <a href={`#${s.id}`} key={s.id}>
+          <a
+            href={`#${s.id}`}
+            key={s.id}
+            aria-current={active === s.id ? 'location' : undefined}
+          >
             <small aria-hidden="true">0{index + 1}</small>
             {s.nav}
           </a>

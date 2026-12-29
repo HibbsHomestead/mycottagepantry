@@ -487,7 +487,7 @@ it('requires acceptance before provisioning and refuses inactive membership fall
     actor.id,
   ])
 })
-it('counts tracked stock only, blocks cap races under the oven lock and preserves corrections/history', async () => {
+it('does not apply a separate quota to tracked or cost-only pantry records', async () => {
   const membership = await currentMembership(runtime.client, actor)
   for (let n = 0; n < 10; n++)
     await db.query(
@@ -510,7 +510,7 @@ it('counts tracked stock only, blocks cap races under the oven lock and preserve
       'ingredients',
       { id: 'extra', name: 'Extra', trackInventory: true },
     ),
-  ).rejects.toThrow('10 active stock-tracked')
+  ).resolves.toBeUndefined()
   await expect(
     assertRegistrationQuota(
       runtime.client,
@@ -660,10 +660,10 @@ it('denies CSRF, public activation and unsupported invitation/grant bypasses', a
   expect(fetch).not.toHaveBeenCalled()
 })
 it.each(['recipes', 'products'])(
-  'enforces the five-active %s limit while retaining existing rows',
+  'enforces the 25-active %s limit while retaining existing rows',
   async (table) => {
     const member = await currentMembership(runtime.client, actor)
-    for (let n = 0; n < 5; n++)
+    for (let n = 0; n < 25; n++)
       await db.query(
         `INSERT INTO ${table}(id,business_id,data) VALUES($1,$2,$3)`,
         [
@@ -682,7 +682,7 @@ it.each(['recipes', 'products'])(
         name: 'Extra',
         active: true,
       }),
-    ).rejects.toThrow('5 active')
+    ).rejects.toThrow('25 active')
     await expect(
       assertRegistrationQuota(runtime.client, member.id, 'free', table, {
         id: 'cap-0',
@@ -696,7 +696,7 @@ it.each(['recipes', 'products'])(
           member.id,
         ])
       ).rows,
-    ).toHaveLength(5)
+    ).toHaveLength(25)
   },
 )
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { planVisible } from '../../src/lib/launch-plans'
 import { signupPlanDetails } from '../../src/lib/signup-plan'
 import {
   RegistrationError,
@@ -61,7 +62,7 @@ export async function currentSignupSelection(
       [actor.id],
     )
   ).rows[0]
-  return row ? details(row.plan_id) : null
+  return row && planVisible(row.plan_id) ? details(row.plan_id) : null
 }
 
 /** A verified account claims its own signup reference. Metadata is user-editable:
@@ -102,6 +103,7 @@ export async function resumeSignupIntent(
       'PLAN_SELECTION_EXPIRED',
       'Your saved plan choice is unavailable or expired. Choose your plan again; no plan or access was changed.',
     )
+  if (!planVisible(row.plan_id)) return { selection: null }
   const selection = details(row.plan_id)
   await client.query(
     'UPDATE signup_plan_intents SET identity_id=$1,updated_at=now() WHERE id=$2',
