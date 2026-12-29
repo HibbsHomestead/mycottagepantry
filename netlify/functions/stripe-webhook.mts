@@ -22,22 +22,29 @@ export default async (request: Request) => {
       const settings = await stripeSettings(c, e)
       if (!settings?.ciphertext || !settings.validated_at) return 'unavailable'
       const { signing } = openStripe(settings.ciphertext, e)
+      if (!signing) {
+        console.warn('Stripe webhook rejected', e, 'signing_secret_missing')
+        return 'invalid'
+      }
       if (
-        !signing ||
         !verifyStripeSignature(
           raw,
           request.headers.get('stripe-signature') || '',
           signing,
         )
-      )
+      ) {
+        console.warn('Stripe webhook rejected', e, 'signature_verification_failed')
         return 'invalid'
+      }
       const event = JSON.parse(raw)
       if (
         event.livemode !== (e === 'live') ||
         !/^evt_[A-Za-z0-9]+$/.test(event.id || '') ||
         typeof event.type !== 'string'
-      )
+      ) {
+        console.warn('Stripe webhook rejected', e, 'event_envelope_invalid')
         return 'invalid'
+      }
       await c.query(
         'INSERT INTO stripe_events(id,environment,kind,object_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
         [event.id, e, event.type, event.data?.object?.id || null],
@@ -48,7 +55,10 @@ export default async (request: Request) => {
           [event.id, e],
         )
       ).rows[0]
-      if (!record) return 'invalid'
+      if (!record) {
+        console.warn('Stripe webhook rejected', e, 'event_record_missing')
+        return 'invalid'
+      }
       if (record.status === 'processed') return 'ok'
       // Signed delivery evidence is distinct from processing success below.
       await c.query(

@@ -59,8 +59,7 @@ const db = new PGlite()
 const root = randomBytes(32).toString('hex')
 const signing = 'whsec_' + randomBytes(32).toString('hex')
 const tiers = [
-  ['mixing-bowl', 1000, 5],
-  ['bakers-bench', 2000, 5],
+  ['bakers-bench', 1500, 5],
   ['cottage-kitchen', 3000, 5],
   ['cottage-mercantile', 4000, 6],
 ] as const
@@ -693,7 +692,11 @@ it.each([false, true])(
     expect(row.webhook_verified_at).toBeNull()
     expect(row.configuration.hostedSetupComplete).toBe(true)
     expect(row.configuration.webhookEndpoint).toBe('we_fixture')
-    expect(Object.keys(row.configuration.mappings)).toHaveLength(4)
+    expect(Object.keys(row.configuration.mappings)).toEqual([
+      'bakers-bench',
+      'cottage-kitchen',
+      'cottage-mercantile',
+    ])
     expect(openStripe(row.ciphertext, 'test')).toEqual({ key, signing })
     expect(
       (

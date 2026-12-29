@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import process from 'node:process'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
+import { liveStripeAccount } from '../../netlify/lib/stripe-live-catalog'
 import type { AdminMetadata } from './platform-admin-types'
 import {
   sealStripe,
@@ -135,14 +136,14 @@ it('connects on refresh after runtime injection replaces an environment that had
 })
 
 it.each(['provider', 'database'])(
-  'commits verified encrypted credentials when %s setup fails, with checkout still disabled',
+  'commits verified encrypted TEST credentials when %s setup fails, with checkout still disabled',
   async (failure) => {
     vi.stubGlobal('Netlify', undefined)
     vi.stubEnv('CONTEXT', 'production')
     vi.stubEnv('STRIPE_BILLING_ENCRYPTION_KEY', randomBytes(32).toString('hex'))
-    const key = 'sk_live_' + randomBytes(24).toString('hex')
-    vi.stubEnv('STRIPE_LIVE_SECRET_KEY', key)
-    vi.stubEnv('STRIPE_LIVE_WEBHOOK_SECRET', '')
+    const key = 'sk_test_' + randomBytes(24).toString('hex')
+    vi.stubEnv('STRIPE_TEST_SECRET_KEY', key)
+    vi.stubEnv('STRIPE_TEST_WEBHOOK_SECRET', '')
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) =>
@@ -158,13 +159,13 @@ it.each(['provider', 'database'])(
     const { db, client } = await connectionDatabase()
     try {
       await client.query('BEGIN')
-      await stripeSettings(client, 'live')
+      await stripeSettings(client, 'test')
       await client.query('COMMIT')
       const row = (await client.query('SELECT * FROM stripe_provider_settings'))
         .rows[0]
       expect(row.account_id).toBe('acct_fixture')
       expect(row.validated_at).toBeTruthy()
-      expect(openStripe(row.ciphertext, 'live').key).toBe(key)
+      expect(openStripe(row.ciphertext, 'test').key).toBe(key)
       expect(row.configuration.setupError).toBe('BILLING_SETUP_INCOMPLETE')
       expect(row.checkout_enabled).toBe(false)
       expect(row.webhook_verified_at).toBeNull()
@@ -209,7 +210,7 @@ it('returns the saved LIVE connection when importing TEST credentials fails, wit
   }
 })
 it.each(['', 'production'])(
-  'imports matching hosting credentials and bootstraps only trusted deployments (%s)',
+  'imports matching LIVE hosting credentials without automatically setting up billing (%s)',
   async (context) => {
     vi.stubEnv('CONTEXT', context)
     vi.stubGlobal('Netlify', undefined)
@@ -227,15 +228,15 @@ it.each(['', 'production'])(
       'fetch',
       vi.fn(async (url: string) =>
         Response.json(
-          url.endsWith('/account') ? { id: 'acct_fixture' } : { data: [] },
+          url.endsWith('/account') ? { id: liveStripeAccount } : { data: [] },
         ),
       ),
     )
     const result = await stripeSettings({ query }, 'live')
-    expect(result.account_id).toBe('acct_fixture')
+    expect(result.account_id).toBe(liveStripeAccount)
     expect(result.ciphertext).not.toContain(key)
     expect(openStripe(result.ciphertext, 'live').key).toBe(key)
-    expect(bootstrap).toHaveBeenCalledTimes(context === 'production' ? 1 : 0)
+    expect(bootstrap).not.toHaveBeenCalled()
   },
 )
 
@@ -249,7 +250,7 @@ it('persists a restricted LIVE credential across requests when the production en
   vi.stubEnv('STRIPE_LIVE_SECRET_KEY', key)
   const transport = vi.fn(async (url: string) =>
     Response.json(
-      url.endsWith('/account') ? { id: 'acct_fixture' } : { data: [] },
+      url.endsWith('/account') ? { id: liveStripeAccount } : { data: [] },
     ),
   )
   vi.stubGlobal('fetch', transport)
@@ -271,7 +272,7 @@ it('persists a restricted LIVE credential across requests when the production en
     await client.query('BEGIN')
     const second = await stripeAdminView(client)
     await client.query('COMMIT')
-    expect(second.rows[0].account_id).toBe('acct_fixture')
+    expect(second.rows[0].account_id).toBe(liveStripeAccount)
     expect(second.rows[0].checkout_enabled).toBe(false)
     expect(transport).not.toHaveBeenCalled()
     expect(JSON.stringify(second)).not.toContain(key)

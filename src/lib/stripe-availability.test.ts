@@ -90,7 +90,7 @@ it('never advertises live checkout from a preview or incomplete provider configu
   }
 })
 it('fails closed when the saved account is not the reviewed Live account', async () => {
-  fixture.settings = { ...settings(), account_id: 'acct_other' }
+  fixture.settings = { ...settings(), account_id: 'acct_1UbCpFRp9vLmqlje' }
   expect(await available()).toEqual({ plans: [] })
 })
 it('never treats old automatic launch readiness as explicit live checkout approval', async () => {
@@ -133,11 +133,29 @@ it('accepts only the exact reviewed Live Price without requiring Stripe metadata
   }
   expect(stripePriceIssue(price, 'bakers-bench', 'live')).toBeNull()
   expect(
-    stripePriceIssue({ ...price, id: 'price_other' }, 'bakers-bench', 'live'),
+    stripePriceIssue(
+      { ...price, id: 'price_1UrpVMRp9vLmqljeLzSFkVoh' },
+      'bakers-bench',
+      'live',
+    ),
   ).toMatch(/reviewed Live/)
   expect(
     stripePriceIssue({ ...price, unit_amount: 2000 }, 'bakers-bench', 'live'),
   ).toMatch(/amount/)
   expect(stripeTierPurchasable('mixing-bowl', 'live')).toBe(false)
   expect(stripeTierPurchasable('mixing-bowl', 'test')).toBe(false)
+})
+
+it('pins the original account and its three approved monthly Prices', () => {
+  expect(liveStripeAccount).toBe('acct_1UbUKwLXbxs3Gmz1')
+  expect(approvedLiveStripePrice('bakers-bench')).toBe(
+    'price_1UbcADLXbxs3Gmz1M2NWu3vR',
+  )
+  expect(approvedLiveStripePrice('cottage-kitchen')).toBe(
+    'price_1UbcAELXbxs3Gmz1lPmbHWF1',
+  )
+  expect(approvedLiveStripePrice('cottage-mercantile')).toBe(
+    'price_1UbcAELXbxs3Gmz1gOahIga0',
+  )
+  expect(approvedLiveStripePrice('mixing-bowl')).toBeUndefined()
 })
