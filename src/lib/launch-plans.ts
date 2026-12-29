@@ -314,13 +314,13 @@ export const launchFeatures = [
     id: 'finance',
     label: 'Sales, expenses & basic profitability summaries',
     status: 'implemented',
-    plans: paidPlans,
+    plans: allPlans,
   },
   {
     id: 'taxReports',
     label: 'Implemented business/tax reports & CSV exports',
     status: 'implemented',
-    plans: paidPlans,
+    plans: allPlans,
   },
   {
     id: 'multiBatchPlanning',

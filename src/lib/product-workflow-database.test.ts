@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { fixtureMigrationNames } from '../../tests/database-fixture-migrations'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import type { Context } from '@netlify/functions'
-import type { Item } from './domain'
+import { csv, type Item } from './domain'
+import { reportRows } from './reports'
 const session = vi.hoisted(() => ({
   client: null as null | {
     query: (sql: string, params?: unknown[]) => Promise<unknown>
@@ -591,9 +592,30 @@ it('enforces real RLS, tenant foreign keys, role permissions and existing Free g
     [a, 'free', 'free_active', 'free_sandbox', '{}'],
   )
   await db.exec('SET ROLE trade_app')
-  expect((await call('simpleSale', 'sales', {})).error).toMatch(
-    /not available on Free/,
+  const freeProduct = (await ok()).products.find(
+    (product: Item) => !!product.recipeId && !['handmade', 'resale'].includes(product.workflow),
   )
+  expect(freeProduct).toBeDefined()
+  const freeSale = await ok('simpleSale', 'sales', {
+    requestId: 'free-test-sale',
+    date: '2026-11-20',
+    saleLines: [{ productId: freeProduct.id, quantity: 1, amount: 12 }],
+  })
+  expect(freeSale.sales.some((sale: Item) => sale.transactionId === 'free-test-sale')).toBe(true)
+  const freeFinance = await ok('financeEntry', 'finance_transactions', {
+    id: 'free-test-expense',
+    kind: 'expense',
+    name: 'Synthetic Free market fee',
+    amount: 3,
+    category: 'Miscellaneous expense',
+    paymentAccount: 'Cash',
+    date: '2026-11-20',
+  })
+  expect(freeFinance.finance_transactions.some((entry: Item) => entry.name === 'Synthetic Free market fee')).toBe(true)
+  expect(csv(reportRows('Profit & loss', freeFinance))).toMatch(/Estimated net profit/)
+  expect(csv(reportRows('Sales tax collected', freeFinance))).toMatch(/0\.6/)
+  expect((await call('financeBookEntry', 'finance_transactions', { kind: 'invoice' })).error).toMatch(/not available on Free/)
+  expect((await call('squareStage', 'sales_imports', {})).error).toMatch(/not available on Free/)
   expect((await call('refund', 'sales', {})).error).toMatch(
     /not available on Free/,
   )

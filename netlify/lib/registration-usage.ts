@@ -1,6 +1,11 @@
+import { freeFinanceWriteAllowed } from './free-finance-scope'
 import type { Item, Workspace } from '../../src/lib/domain'
 import { packagingLines, effectiveRecipeLines } from '../../src/lib/domain'
-import { proposedRecordLimits, type PlanId } from '../../src/lib/launch-plans'
+import {
+  planIncludes,
+  proposedRecordLimits,
+  type PlanId,
+} from '../../src/lib/launch-plans'
 import type { RegistrationClient } from './registration-core'
 const active = (item: Item) => item.active !== false && item.archived !== true
 export async function assertRegistrationQuota(
@@ -55,6 +60,7 @@ export function assertTestWorkspaceAction(
     return
   }
   if (plan !== 'free') return
+  if (planIncludes(plan, 'finance') && freeFinanceWriteAllowed(body)) return
   const allowed = [
     'save',
     'ingredientUpdate',

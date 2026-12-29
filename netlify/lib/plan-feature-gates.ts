@@ -1,3 +1,4 @@
+import { freeFinanceWriteAllowed } from './free-finance-scope'
 import {
   launchPricing,
   type FeatureId,
@@ -168,7 +169,13 @@ export function planGateDecision(access: AccessResult, request: GateRequest) {
     ...request,
     policy: access.entitlementPolicy,
   })
-  const denied = features.filter((f) => !planWriteAllowed(access, f))
+  const denied = features.filter(
+    (feature) =>
+      !planWriteAllowed(access, feature) ||
+      (access.plan === 'free' &&
+        feature === 'finance' &&
+        !freeFinanceWriteAllowed(request.body)),
+  )
   return { features, denied, allowed: denied.length === 0 }
 }
 

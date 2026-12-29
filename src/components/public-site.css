@@ -1336,6 +1336,7 @@
   margin-top: 56px;
 }
 .plan-table-scroll {
+  position: relative;
   overflow: auto;
   max-height: 76vh;
   border: 1px solid var(--border);
@@ -2387,4 +2388,39 @@ body .public-site.public-home {
     transition: none;
     transform: none;
   }
+}
+
+.plan-comparison .plan-details-table :is(th, td) {
+  font-size: 1.0625rem;
+  border-inline-end: 1px solid var(--border);
+}
+
+.plan-comparison .plan-details-table tr > :last-child {
+  border-inline-end: 0;
+}
+
+.plan-comparison .plan-details-table thead th {
+  border-bottom: 2px solid var(--primary);
+}
+
+.plan-details-table thead strong {
+  display: block;
+}
+
+.plan-details-table sup {
+  margin-inline-start: 0.25em;
+  line-height: 0;
+}
+
+.plan-details-table sup a {
+  text-decoration: underline;
+}
+
+.plan-table-footnotes {
+  padding-inline-start: 1.6rem;
+  max-width: 72ch;
+}
+
+.plan-table-footnotes li + li {
+  margin-top: 0.4rem;
 }
