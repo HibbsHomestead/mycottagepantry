@@ -5,7 +5,7 @@ export async function stripeTestEvidence(c: AdminClient) {
   const { rows } = await c.query(`
     SELECT b.id AS business_id,b.business_name,b.identity_owner,
       w.plan_id,w.source,w.status,w.paid_from,w.paid_through,w.entitlement_policy,
-      w.subscription_id,t.session_id,t.portal_launched_at,w.snapshot->>'testPortalOwnerRefresh' AS portal_refreshed_at,
+      w.subscription_id,w.updated_at,t.session_id,t.portal_launched_at,w.snapshot->>'testPortalOwnerRefresh' AS portal_refreshed_at,
       w.snapshot->'stripeSubscription'->>'paidInvoice' AS invoice_id,event.id AS event_id,to_jsonb(grant_record) AS manual_grant
     FROM workspace_billing w
     JOIN businesses b ON b.id=w.business_id
@@ -51,6 +51,7 @@ export async function stripeTestEvidence(c: AdminClient) {
       invoice: row.invoice_id,
       event: row.event_id,
       paidThrough: row.paid_through,
+      updatedAt: row.updated_at,
       override: access.assigned,
       checkout: missingCheckoutEvidence.length === 0,
       missingCheckoutEvidence,

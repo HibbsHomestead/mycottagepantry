@@ -1062,3 +1062,28 @@
 .billing-access-comparison dd {
   margin-inline-start: 0;
 }
+
+.admin-readiness-dialog {
+  --admin-purple: var(--primary);
+  --admin-ink: var(--foreground);
+  --admin-muted: var(--muted);
+  --admin-line: var(--border);
+  color: var(--admin-ink);
+  font-family: var(--font-body);
+  width: min(44rem, calc(100vw - 2rem));
+  max-width: 44rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.admin-readiness-dialog .admin-panel {
+  min-width: 0;
+}
+
+.admin-readiness-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

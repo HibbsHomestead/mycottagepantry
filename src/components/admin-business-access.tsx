@@ -3,7 +3,13 @@ import { FormErrorNotice } from './form-error-notice'
 import { useState } from 'react'
 import { adminRequest } from './admin-portal'
 import type { AdminMetadata } from '@/lib/platform-admin-types'
-export function AdminBusinessAccess({ data }: { data: AdminMetadata }) {
+export function AdminBusinessAccess({
+  data,
+  onApplied,
+}: {
+  data: AdminMetadata
+  onApplied?: () => Promise<void>
+}) {
   const [plan, setPlan] = useState(data.manualGrant?.plan_id || '')
   const [source, setSource] = useState(data.manualGrant?.grant_source || 'test')
   const [expiration, setExpiration] = useState('')
@@ -78,17 +84,22 @@ export function AdminBusinessAccess({ data }: { data: AdminMetadata }) {
               operation,
               plan,
               source,
-              expiresAt: noExpiration
-                ? null
-                : new Date(expiration).toISOString(),
+              expiresAt:
+                operation === 'revoke' || noExpiration
+                  ? null
+                  : new Date(expiration).toISOString(),
               reason,
             }
             const result = await adminRequest('action=business-access', {
               ...input,
               ...(preview ? { confirmation: preview.confirmation } : {}),
             })
-            if (result.applied) window.location.reload()
-            else setPreview(result)
+            if (result.applied) {
+              setPreview(null)
+              setReason('')
+              if (onApplied) await onApplied()
+              else window.location.reload()
+            } else setPreview(result)
           } catch (e) {
             setError((e as Error).message)
             setPreview(null)

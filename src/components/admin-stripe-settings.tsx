@@ -269,6 +269,10 @@ export function AdminStripeSettings({ data: initial, request }: Props) {
             data={data}
             busy={busy}
             refresh={refreshStorage}
+            refreshError={
+              feedbackOperation === 'refresh' && messageIsError ? message : ''
+            }
+            request={request}
             act={act}
           />
           {message && ['review', 'enable'].includes(feedbackOperation) && (
