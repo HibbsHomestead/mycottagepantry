@@ -1,3 +1,4 @@
+import { RecordLeftovers } from './leftovers'
 import { SubmissionForm } from './submission-form'
 import { CatalogSearch } from './catalog-controls'
 import { WorkspaceTabs } from './workspace-tabs'
@@ -36,6 +37,8 @@ type Props = {
   ) => Promise<unknown>
   openRecord: (kind: string, record?: Item) => void
   onDirty?: (dirty: boolean) => void
+  requestedEvent?: string
+  onRequestedEventHandled?: () => void
   createRequested?: boolean
   onCreateRequestHandled?: () => void
 }
@@ -54,6 +57,8 @@ export function EventsWorkspace({
   mutate,
   openRecord,
   onDirty,
+  requestedEvent,
+  onRequestedEventHandled,
   createRequested,
   onCreateRequestHandled,
 }: Props) {
@@ -121,6 +126,13 @@ export function EventsWorkspace({
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
   }, [])
+  useEffect(() => {
+    if (!requestedEvent) return
+    setSelected(requestedEvent)
+    setDraft(null)
+    setTab('Overview')
+    onRequestedEventHandled?.()
+  }, [requestedEvent, onRequestedEventHandled])
   function close() {
     if (hasPendingBoothSave()) {
       void flushBoothSaves()
@@ -818,6 +830,7 @@ export function EventsWorkspace({
                 {tab === 'Floor plans' ? (
                   <BoothPlanner state={state} eventId={event.id} />
                 ) : <div className="event-actions button-row">
+                  {editable && (event.status === 'Completed' || event.endDate <= today) && <RecordLeftovers state={state} sourceKind="event" sourceId={event.id} mutate={mutate} />}
                   {editable && (
                     <>
                       <button
@@ -1108,7 +1121,7 @@ export function EventsWorkspace({
                             {p.name} · {p.recordId}
                           </button>
                           <p>
-                            {p.pickupStatus}
+                            {p.pickupStatus}{p.plannerDate && <> · {p.plannerDate}{p.plannerTime ? ` at ${p.plannerTime}` : ''}</>}
                             {p.invoice?.reversedBy
                               ? ' · Invoice reversed; review pickup'
                               : ''}{' '}

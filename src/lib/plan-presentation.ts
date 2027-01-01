@@ -15,9 +15,8 @@ export const subscriptionChangePolicy = {
   downgrade: 'At the next renewal. Current paid access stays until then.',
 } as const
 
-export const planAudience: Record<PlanId, string> = {
+export const planAudience: Partial<Record<PlanId, string>> = {
   free: 'Start organizing your costs and business records.',
-  'mixing-bowl': 'Everyday tools for a solo food business.',
   'bakers-bench': 'Build on the essentials as your food business grows.',
   'cottage-kitchen': 'For businesses making food and handmade goods.',
   'cottage-mercantile':
@@ -26,20 +25,13 @@ export const planAudience: Record<PlanId, string> = {
 export const teamAvailabilityNotice =
   'Invitations and member administration are Coming soon. Included users can use existing individual logins and shared-business memberships; you cannot invite or manage additional members in the app yet.'
 
-const cardFeatures: Record<PlanId, readonly FeatureId[]> = {
+const cardFeatures: Partial<Record<PlanId, readonly FeatureId[]>> = {
   free: [
     'recipeCosting',
     'costInputs',
     'costRecords',
     'productPricing',
     'dataExport',
-  ],
-  'mixing-bowl': [
-    'recipeImport',
-    'inventory',
-    'production',
-    'labels',
-    'finance',
   ],
   'bakers-bench': [
     'recipeImport',
@@ -64,7 +56,7 @@ const cardFeatures: Record<PlanId, readonly FeatureId[]> = {
   ],
 }
 export function planCardFeatures(plan: PlanId) {
-  return cardFeatures[plan]
+  return (cardFeatures[plan] ?? [])
     .filter((id) => planIncludes(plan, id))
     .map((id) => ({
       id,

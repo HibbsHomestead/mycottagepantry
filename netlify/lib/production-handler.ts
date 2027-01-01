@@ -1021,6 +1021,20 @@ export async function handleProduction(
       throw new Error(
         'The original recipe plan is unavailable or already closed.',
       )
+    const usesCarriedStock = data.carryPlans !== undefined && data.planType === 'market'
+    const carryPlans = usesCarriedStock ? (() => {
+      if (!Array.isArray(data.carryPlans) || data.carryPlans.length > 30 ||
+        new Set(data.carryPlans.map((row: Item) => row.productId)).size !== data.carryPlans.length)
+        throw new Error('Choose up to 30 unique carried stock lines.')
+      return data.carryPlans.map((row: Item) => {
+        const product = ctx.state.products.find(p => p.id === row.productId && p.leftoverOrigin)
+        const quantity = Number(row.quantity)
+        if (!product || !Number.isSafeInteger(quantity) || quantity < 1 ||
+          quantity > Number(product.quantity) || (product.leftoverExpires && product.leftoverExpires < (data.date || ctx.today)))
+          throw new Error('Choose available, unexpired carried stock and enter a whole package count.')
+        return { productId: product.id, quantity }
+      })
+    })() : existing?.carryPlans
     const record = {
       ...existing,
       id: data.id,
@@ -1049,6 +1063,8 @@ export async function handleProduction(
       kind: lines.every((line) => line.definition?.product?.workflow === 'kit') ? 'assembly' : 'manufacture',
       status: data.status,
       date: validateDate(data.date || ctx.today),
+      carryPlans,
+      planType: data.planType === 'market' || data.planType === 'preorders' ? data.planType : existing?.planType,
       dueDate: data.dueDate === undefined ? existing?.dueDate : data.dueDate ? validateDate(data.dueDate) : null,
       eventId: productionLink(data.eventId, existing?.eventId, ctx.state.events, 'market or event'),
       orderId: productionLink(data.orderId, existing?.orderId, productionOrderInvoices(ctx.state).filter((invoice) => !invoice.reversedBy), 'customer order invoice'),

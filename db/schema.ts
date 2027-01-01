@@ -1494,3 +1494,69 @@ export const bakingConversionReferences = pgTable('baking_conversion_references'
   uniqueIndex('baking_reference_override').on(t.businessId, t.referenceId).where(sql`${t.referenceId} IS NOT NULL`),
   uniqueIndex('baking_inventory_override').on(t.businessId, t.inventoryIngredientId).where(sql`${t.inventoryIngredientId} IS NOT NULL`),
 ])
+
+export const assistantOauthClients = pgTable('assistant_oauth_clients', {
+  id: uuid().primaryKey(),
+  origin: text().notNull(),
+  redirects: jsonb().$type<string[]>().notNull(),
+})
+export const assistantOauthRequests = pgTable('assistant_oauth_requests', {
+  id: uuid().primaryKey(),
+  origin: text().notNull(),
+  clientId: uuid('client_id').notNull().references(() => assistantOauthClients.id),
+  redirectUri: text('redirect_uri').notNull(),
+  challenge: text().notNull(),
+  state: text(),
+  browserHash: text('browser_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+})
+export const assistantGrants = pgTable('assistant_grants', {
+  id: uuid().primaryKey(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  identityId: text('identity_id').notNull(),
+  origin: text().notNull(),
+  clientId: uuid('client_id').notNull().references(() => assistantOauthClients.id),
+  redirectUri: text('redirect_uri').notNull(),
+  challenge: text().notNull(),
+  codeHash: text('code_hash').unique(),
+  accessHash: text('access_hash').unique(),
+  refreshHash: text('refresh_hash').unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, table => [
+  index('assistant_grants_member').on(table.businessId, table.identityId),
+  uniqueIndex('assistant_grants_preview_scope').on(table.id, table.businessId, table.identityId),
+])
+export const assistantPreviews = pgTable('assistant_previews', {
+  id: uuid().primaryKey(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  identityId: text('identity_id').notNull(),
+  grantId: uuid('grant_id').notNull(),
+  data: jsonb().$type<Record<string, unknown>>().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, table => [
+  index('assistant_previews_member').on(table.businessId, table.identityId),
+  foreignKey({
+    columns: [table.grantId, table.businessId, table.identityId],
+    foreignColumns: [assistantGrants.id, assistantGrants.businessId, assistantGrants.identityId],
+    name: 'assistant_preview_grant_scope_fkey',
+  }).onDelete('cascade'),
+])
+export const assistantAuditLog = pgTable('assistant_audit', {
+  id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
+  identityId: text('identity_id'),
+  action: text().notNull(),
+  outcome: text().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, table => [index('assistant_audit_rate').on(table.businessId, table.identityId, table.createdAt)])
+// Seller POS authorization is separate from retired platform subscription billing.
+export const squareSellerConnections = pgTable('square_seller_connections', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  environment: text().notNull(),
+  data: jsonb().$type<Record<string, any>>().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.businessId, t.environment] }),
+  check('square_seller_environment', sql`${t.environment} IN ('sandbox', 'production')`),
+])

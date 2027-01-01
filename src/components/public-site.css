@@ -1224,9 +1224,6 @@
 .plan-card-free {
   --tier-accent: color-mix(in srgb, var(--primary) 38%, var(--background));
 }
-.plan-card-mixing-bowl {
-  --tier-accent: color-mix(in srgb, var(--primary) 58%, var(--background));
-}
 .plan-card-bakers-bench {
   --tier-accent: color-mix(in srgb, var(--primary) 78%, var(--background));
 }
@@ -1741,7 +1738,7 @@
 }
 
 .public-site .workflow-intro {
-  margin: 0.65rem 0 1.65rem;
+  margin: 0.65rem auto 1.65rem;
   font-size: clamp(1.05rem, 2vw, 1.25rem);
   color: var(--muted);
 }
@@ -2216,12 +2213,24 @@ body .public-site.public-home {
   color: var(--muted);
 }
 
+.home-reel figcaption {
+  display: grid;
+  gap: 6px;
+  padding-inline: 12px;
+  text-align: center;
+}
+
+.home-reel-tagline {
+  color: var(--muted);
+}
+
 .home-reel .hero-screen img {
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 9 / 7;
   object-fit: contain;
 }
 
 .home-reel-controls {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2258,6 +2267,8 @@ body .public-site.public-home {
 }
 
 .home-reel-toggle {
+  position: absolute;
+  inset-inline-end: 0;
   background: var(--surface-soft);
 }
 

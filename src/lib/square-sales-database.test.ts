@@ -69,17 +69,6 @@ beforeAll(async () => {
     await db.exec(
       await readFile(new URL(`${name}/migration.sql`, root), "utf8"),
     );
-  // Validate the exact proposed additive migration in the isolated fixture only.
-  // Production preflight is blocked; this file is outside automatic deployment.
-  await db.exec(
-    await readFile(
-      new URL(
-        "../../docs/proposals/square-seller-connection/20261222010000_add_square_seller_connections/migration.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
   for (const [org, user] of [
     [a, "square-owner-a"],
     [b, "square-owner-b"],

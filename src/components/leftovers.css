@@ -1,0 +1,41 @@
+.leftovers-dialog {
+  max-width: min(720px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow: auto;
+}
+.leftover-box {
+  display: grid;
+  gap: 9px;
+  border: 1px solid var(--border);
+  padding: 12px;
+  margin: 0 0 10px;
+  border-radius: 10px;
+}
+.leftover-box label {
+  display: grid;
+  gap: 4px;
+}
+.leftover-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(70px, 1fr) auto;
+  gap: 7px;
+  align-items: end;
+}
+.leftover-split label:has(input[required]) {
+  grid-column: 1 / -1;
+}
+.leftovers-report {
+  margin: 10px 0;
+  padding: 12px;
+}
+.leftovers-report summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.leftover-table {
+  overflow-x: auto;
+}
+.leftover-table :is(th, td) {
+  padding: 6px;
+  text-align: start;
+}

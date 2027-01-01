@@ -1,3 +1,4 @@
+import { OvenReportAction } from './oven-report-action'
 import { SubmissionForm } from './submission-form'
 import { FormErrorNotice } from './form-error-notice'
 import { PageOverview, PageActions } from './application-page'
@@ -339,6 +340,9 @@ export function Checkbook({
         <PageActions>
           {' '}
           <div className="button-row book-actions" aria-label="Finance actions">
+            {ready && tab === 'Reports' && (
+              <OvenReportAction kind="purchases" today={today} from={from} to={to} scope={w.settings?.[0]?.labelEditorScope} />
+            )}
             {onUploadReceipt && (
               <button disabled={!canWrite} onClick={onUploadReceipt}>
                 Upload receipt

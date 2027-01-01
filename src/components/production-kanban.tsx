@@ -1,3 +1,6 @@
+import { marketCapacity, marketPackageMapping } from '@/lib/market-production'
+import { applicableTaxes, calculateTax, money } from '@/lib/domain'
+import { ovenToday } from '@/lib/oven-dates'
 import { useMemo, useRef, useState } from 'react'
 import { ArrowRight, ClipboardCopy, GripVertical, MoreHorizontal, Printer, Search, Tag } from 'lucide-react'
 import type { Item, Workspace } from '@/lib/domain'
@@ -113,6 +116,7 @@ export function ProductionKanban({
   mutate,
   addToShoppingList,
   openRecord,
+  openMarketEditor,
   printLabels,
   more,
 }: {
@@ -123,10 +127,14 @@ export function ProductionKanban({
   mutate: (action: string, table: string, data: Record<string, unknown>) => Promise<unknown>
   addToShoppingList: (runId: string, shortageIds: string[]) => Promise<void>
   openRecord: (kind: string, item?: Item) => void
+  openMarketEditor?: (eventId: string) => void
   printLabels: (items: { productId: string; quantity: number }[]) => void
   more: { label: string; action: () => void }[]
 }) {
   const runs = kanbanRuns(state)
+  const [type, setType] = useState<'preorders' | 'market'>('preorders')
+  const [event, setEvent] = useState('')
+  const [suggest, setSuggest] = useState(false)
   const [selectedId, setSelectedId] = useState(() => runs[0]?.id || '')
   const [newId, setNewId] = useState(() => crypto.randomUUID())
   const runId = selectedId || newId
@@ -134,6 +142,8 @@ export function ProductionKanban({
   const lines = useMemo(() => productionRunLines(run), [run])
   const [made, setMade] = useState<Record<string, string>>({})
   const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [carryProduct, setCarryProduct] = useState('')
+  const [carryQuantity, setCarryQuantity] = useState('1')
   const [query, setQuery] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -144,8 +154,16 @@ export function ProductionKanban({
   const working = useRef(false)
   const completed = run?.status === 'completed'
   const editable = !completed && canPlan
+  const market = (run?.planType || type) === 'market'
+  const marketEvent = run?.eventId || event
+  const marketRecord = state.events?.find(entry => entry.id === marketEvent)
+  const history = marketRecord && Object.values(state.settings?.[0]?.leftoverSessions || {})
+    .filter((item: any) => item.eventName?.toLowerCase() === marketRecord.name.toLowerCase() && item.sourceId !== marketEvent)
+    .sort((a: any, b: any) => b.date.localeCompare(a.date))[0] as any
+  const carried = state.products.filter(p => p.leftoverOrigin && p.quantity > 0 &&
+    (!p.leftoverExpires || p.leftoverExpires >= ovenToday(state.settings?.[0])))
 
-  const products = state.products.filter((p) => !p.archived && ['food', 'handmade'].includes(workflowOf(p)))
+  const products = state.products.filter((p) => !p.archived && !p.leftoverOrigin && ['food', 'handmade'].includes(workflowOf(p)))
   const matches = query.trim()
     ? products.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()) && !lines.some((line) => line.productId === p.id)).slice(0, 8)
     : []
@@ -157,7 +175,7 @@ export function ProductionKanban({
       return 0
     }
   }
-  const madeValue = (line: Item) => made[line.id] ?? String(line.output === '' || line.output == null ? line.quantity : line.output)
+  const madeValue = (line: Item) => made[line.id] ?? String(line.output === '' || line.output == null ? market ? '' : line.quantity : line.output)
   const madeRows = lines.map((line) => ({
     line,
     name: line.name || state.products.find((p) => p.id === line.productId)?.name || 'Product',
@@ -184,7 +202,9 @@ export function ProductionKanban({
       ...(run || {}),
       id: runId,
       name: !run || run.name === 'Production run' || run.name === lines.map((line) => line.name).join(', ').slice(0, 200) ? names.join(', ').slice(0, 200) || 'Production run' : run.name,
-      date: run?.date,
+      date: run?.date || (market ? marketRecord?.startDate : undefined),
+      planType: run?.planType || type,
+      ...(market ? { eventId: marketEvent || null } : {}),
       status,
       expectedRevision: Number(run?.revision || 0),
       lines: next,
@@ -195,7 +215,7 @@ export function ProductionKanban({
   function addProduct(product: Item) {
     if (!editable) return
     setQuery('')
-    const line = { id: crypto.randomUUID(), name: product.name, productId: product.id, quantity: 1, output: '', waste: 0, laborMinutes: '', wasteReason: '', mapping: lastMapping(product.id, state), usage: {}, materialWaste: {}, note: '', boardStage: 'planned' }
+    const line = { id: crypto.randomUUID(), name: product.name, productId: product.id, quantity: 1, output: '', waste: 0, laborMinutes: '', wasteReason: '', mapping: market ? marketPackageMapping(product, state, lastMapping(product.id, state)) : lastMapping(product.id, state), usage: {}, materialWaste: {}, note: '', boardStage: 'planned' }
     void run_(async () => {
       await save([...lines, line])
       if (!selectedId) setSelectedId(runId)
@@ -222,6 +242,10 @@ export function ProductionKanban({
 
   async function saveRun() {
     if (!run) return
+    if (market && lines.some(line => madeValue(line) === '')) {
+      setError('Enter actual packages made before posting this run.')
+      return
+    }
     const next = lines.map((line) => ({ ...line, output: Number(madeValue(line)), boardStage: 'made' }))
     await run_(async () => {
       let revision = Number(run.revision || 0)
@@ -281,6 +305,9 @@ export function ProductionKanban({
             onChange={(event) => {
               setSelectedId(event.target.value)
               if (!event.target.value) setNewId(crypto.randomUUID())
+              setType('preorders')
+              setEvent('')
+              setSuggest(false)
               setMade({})
               setQuantities({})
               setMessage('')
@@ -306,6 +333,72 @@ export function ProductionKanban({
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+      {!run && editable && <div className="kanban-header">
+        <label>Plan type <select value={type} onChange={e => setType(e.target.value as 'preorders' | 'market')}>
+          <option value="preorders">Pre-orders</option><option value="market">Market / popup</option>
+        </select></label>
+        {market && <label>Event (optional) <select value={event} onChange={e => setEvent(e.target.value)}>
+          <option value="">No linked event</option>{(state.events || []).map(entry =>
+            <option key={entry.id} value={entry.id}>{entry.name} · {entry.startDate}</option>)}
+        </select></label>}
+      </div>}
+      {market && !completed && <div className="calculation-box">
+        {history && <><strong>Last time at {marketRecord?.name}</strong><ul>{history.rows.map((row: Item) =>
+          <li key={row.productId}>{row.name}: took {row.taken}, sold {row.sold}, had {row.leftover} left. Consider {Math.max(0, row.taken - row.leftover)} next time.</li>)}</ul></>}
+        {!!carried.length && <p>Available finished leftovers: {carried.map(p => `${p.name} · ${p.quantity}`).join(', ')}.</p>}
+        {run && editable && !!carried.length && <details>
+          <summary>Use carried stock in this market plan</summary>
+          <p>For planning only. Finished stock changes when a sale or disposition is posted.</p>
+          <div className="button-row">
+            <label>Finished stock <select value={carryProduct} onChange={e => setCarryProduct(e.target.value)}>
+              <option value="">Choose carried stock</option>{carried.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+            <label>Packages <input type="number" min="1" step="1" value={carryQuantity} onChange={e => setCarryQuantity(e.target.value)} /></label>
+            <button className="btn secondary" type="button" disabled={!carryProduct || !Number(carryQuantity) || busy}
+              onClick={() => void run_(() => save(lines, undefined, { carryPlans: [
+                ...(run.carryPlans || []).filter((line: Item) => line.productId !== carryProduct),
+                { productId: carryProduct, quantity: Number(carryQuantity) },
+              ] }), 'Carried stock added to the plan.')}>Add carried stock</button>
+          </div>
+        </details>}
+        {!!run?.carryPlans?.length && <ul>{run.carryPlans.map((line: Item) => <li key={line.productId}>
+          {state.products.find(item => item.id === line.productId)?.name || 'Unavailable stock'} · {line.quantity} planned
+          {!carried.some(item => item.id === line.productId && item.quantity >= line.quantity) && ' · Check availability'}
+          {editable && <button type="button" className="text-button" disabled={busy}
+            onClick={() => void run_(() => save(lines, undefined, { carryPlans: run.carryPlans.filter((item: Item) => item.productId !== line.productId) }))}>Remove</button>}
+        </li>)}</ul>}
+        {!run && editable && openMarketEditor && <button type="button" className="btn secondary" onClick={() => openMarketEditor(marketEvent)}>Plan a market basket</button>}
+        {editable && <button type="button" className="btn secondary" onClick={() => setSuggest(!suggest)}>{suggest ? 'Hide suggestions' : 'Suggest from what I have'}</button>}
+        {suggest && <ul>{products.map(product => ({ product, ...marketCapacity({
+          id: product.id, name: product.name, productId: product.id, mapping: marketPackageMapping(product, state, lastMapping(product.id, state)),
+        }, state) })).filter(row => row.packages > 0).map(({ product, packages, batches }) => <li key={product.id}>
+          {product.name} · {packages} packages{Number.isFinite(batches) ? ` · ${qty(batches)} batches` : ''}{' '}
+          <button type="button" className="text-button" disabled={busy || lines.some(line => line.productId === product.id)} onClick={() => addProduct(product)}>Add</button>
+        </li>)}</ul>}
+        {!!lines.length && (() => {
+          const projected = combinedProductionRequirements(lines.map(line => withDefinition({ ...line, output: undefined }, state)), state)
+          const carry = run?.carryPlans || []
+          const settings = state.settings[0]
+          let revenue: number | null = null
+          try {
+            revenue = [...lines, ...carry].reduce((sum, line) => {
+              const product = state.products.find(p => p.id === line.productId)
+              if (!product) throw new Error('Product unavailable.')
+              return sum + calculateTax(product.price * line.quantity, applicableTaxes(product, settings, run?.date)).revenueExact
+            }, 0)
+          } catch { /* Keep the estimate unavailable while the price or tax basis needs review. */ }
+          const carryCost = carry.reduce((sum: number, line: Item) => {
+            const product = state.products.find(p => p.id === line.productId)
+            return sum + (product ? product.cost * line.quantity : NaN)
+          }, 0)
+          const cost = projected.costKnown && Number.isFinite(carryCost) ? projected.total + carryCost : null
+          return <p>Projected net sales {revenue === null ? 'Needs review' : money(revenue)} · Cost {cost === null ? 'Needs review' : money(cost)} · Margin {cost !== null && revenue !== null && revenue > 0 ? ((revenue - cost) / revenue * 100).toFixed(1) + '%' : 'Unavailable'}</p>
+        })()}
+        {!!shortages.length && editable && <ul>{lines.map(line => {
+          const capacity = marketCapacity(line, state, lines.filter(value => value.id !== line.id), line.quantity)
+          return capacity.packages > 0 && capacity.packages < line.quantity ? <li key={line.id}><button type="button" className="text-button" disabled={busy} onClick={() => setQuantity(line, String(capacity.packages))}>Reduce {line.name} to {capacity.packages}</button></li> : null
+        })}</ul>}
+      </div>}
       {(message || error) && <p className={error ? 'error-text' : 'kanban-status'} role={error ? 'alert' : 'status'}>{error || message}</p>}
       <div className="kanban-board" onPointerMove={trackDrag} onPointerUp={endDrag} onPointerCancel={() => setDragging(null)}>
         {kanbanColumns.map((column) => {
@@ -375,11 +468,11 @@ export function ProductionKanban({
                     </article>
                   )
                 })}
-                {column === 'Ingredients' && !!grocery.length && (
+                {(market ? column === 'Planned' : column === 'Ingredients') && !!grocery.length && (
                   <div className="kanban-grocery">
                     <table>
                       <caption>Grocery list for this run</caption>
-                      <thead><tr><th>Item</th><th>Have</th><th>Need</th><th>Buy</th></tr></thead>
+                      <thead><tr><th>Item</th><th>Have</th><th>Need</th>{market && <th>Remaining</th>}<th>Buy</th></tr></thead>
                       <tbody>
                         {grocery.map((row) => (
                           <tr key={row.id} data-buy={row.buy > 1e-8 ? 'true' : undefined}>
@@ -391,6 +484,7 @@ export function ProductionKanban({
                             </td>
                             <td>{qty(row.have)}</td>
                             <td>{qty(row.need)}</td>
+                            {market && <td>{row.tracked ? qty(row.have - row.need) : '—'}</td>}
                             <td>{row.buy > 1e-8 ? buyQty(row.buy) : '—'}</td>
                           </tr>
                         ))}

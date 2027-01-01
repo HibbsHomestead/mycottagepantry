@@ -1,3 +1,5 @@
+import { OvenReportAction } from '@/components/oven-report-action'
+import { ovenToday } from '@/lib/oven-dates'
 import { ProductionSupplies } from './production-supplies'
 import { FormErrorNotice } from './form-error-notice'
 import { ItemCopyButton } from './item-copy'
@@ -136,6 +138,7 @@ export function RecipeDetail({
         {error && <FormErrorNotice message={error} />}
         {stage === 'details' ? (
           <>
+            {ready && <OvenReportAction kind="recipe" recipe={r.id} today={ovenToday(w.settings?.[0])} scope={w.settings?.[0]?.labelEditorScope} />}
             <div className="recipe-category-detail">
               <PantryPhoto
                 item={r}

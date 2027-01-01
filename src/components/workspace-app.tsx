@@ -1,3 +1,6 @@
+import { LeftoversReport, RecordLeftovers } from './leftovers'
+import { OvenPlanner } from './oven-planner'
+import type { PlannerCard } from '@/lib/oven-planner'
 import { SquareIntegration } from './square-integration'
 import { labelPrintingAllowed, useLabelPrintingAllowed } from '@/lib/label-print-access'
 import { ProductionSupplies } from './production-supplies'
@@ -140,6 +143,7 @@ import {
   recipeTypeFilters,
   type RecipeTypeFilter,
 } from '@/lib/recipe-type'
+import { OvenReportAction } from '@/components/oven-report-action'
 import { RecipeDetail } from '@/components/recipe-detail'
 import { ProductLinkImport } from '@/components/product-link-import'
 import { RecipeImport } from '@/components/recipe-import'
@@ -240,6 +244,7 @@ import { PantryPhoto } from '@/components/pantry-photo'
 import { PantryInventory, PantrySummary } from '@/components/pantry-inventory'
 import { dashboardSetupIssues, WorkspaceDashboard } from '@/components/workspace-dashboard'
 import { TaxCenter } from '@/components/tax-center'
+import { RemoteAssistantConnection } from '@/components/remote-assistant-connection'
 import { SettingsWorkspace } from '@/components/settings-workspace'
 import { BusinessLogoBadge } from '@/components/business-logo'
 import { businessLogoAsset } from '@/lib/business-logo'
@@ -275,14 +280,14 @@ const fullQuickActions = [...quickActions, ['New event', 'dashboard-event'], ['R
 const navigation = [
   { name: 'Dashboard', icon: LayoutDashboard },
   { name: 'Inventory', icon: Package },
+  { name: 'Purchasing', icon: Receipt },
   { name: 'Recipes', icon: BookOpen },
   { name: 'Products', icon: Tag },
   { name: 'Handmade', icon: Package },
   { name: 'Resale', icon: Tag },
   { name: 'Production', icon: CookingPot },
-  { name: 'Sales', icon: TrendingUp },
   { name: 'Events', icon: CalendarDays },
-  { name: 'Purchasing', icon: Receipt },
+  { name: 'Sales', icon: TrendingUp },
   { name: 'Finance', icon: Wallet },
   { name: 'Labels', icon: StickyNote },
   { name: 'Baking Converter', icon: CookingPot },
@@ -1045,6 +1050,8 @@ export function WorkspaceApp() {
           'productAllergenSelection',
           'labelProductStandardFormat',
           'productionChecklist',
+          'recordLeftovers',
+          'plannerUpdate',
         ].includes(action) &&
         !keepProductionOpen && !keepStockFormOpen
       )
@@ -1570,6 +1577,30 @@ export function WorkspaceApp() {
       ))}
     </select>
   )
+  const [productionPlanner, setProductionPlanner] = useState(false)
+  const [eventsPlanner, setEventsPlanner] = useState(false)
+  const [plannerEvent, setPlannerEvent] = useState<string>()
+  const canEditPlanner = ready && ['Owner', 'Manager'].includes(role)
+  const planner = <OvenPlanner state={state} editable={canEditPlanner}
+    mutate={data => mutate('plannerUpdate', 'settings', data)}
+    open={(card: PlannerCard) => {
+      if (card.kind === 'run') {
+        const run = state.batches.find(row => row.id === card.id)
+        if (run) open(run.status === 'completed' ? 'batch-detail' : 'production', run, false, false, false, true)
+      } else if (card.kind === 'event' || card.kind === 'pickup') {
+        setPlannerEvent(card.reference || card.id)
+        setEventsPlanner(false)
+        go('Events', 'Month')
+      }
+    }}
+  />
+  const printedReport =
+    route.section === 'Inventory' ? 'inventory'
+      : route.section === 'Products' ? 'margins'
+        : route.section === 'Purchasing' && sub !== 'Receipt inbox' ? 'purchases'
+          : route.section === 'Sales' && sub === 'Sales' ? 'sales'
+            : page === 'Production' ? 'production'
+              : null
   function exportData(table: string, rows?: Item[]) {
     const data = csv(rows || state[table] || [])
     const url = URL.createObjectURL(
@@ -2025,15 +2056,28 @@ export function WorkspaceApp() {
                                         : 'Create labels with your branding and the product details you can verify.'}
                 </p>
               </div>
+              {printedReport && ready && (
+                <OvenReportAction
+                  key={printedReport}
+                  kind={printedReport}
+                  today={ovenToday(state.settings[0])}
+                  query={['inventory', 'margins'].includes(printedReport) ? search : ''}
+                  low={printedReport === 'inventory' && filter === 'Low stock'}
+                  category={['inventory', 'margins'].includes(printedReport) ? route.tab : ''}
+                  stockFilter={printedReport === 'inventory' ? filter : ''}
+                  productCategory={printedReport === 'margins' ? productCategoryFilter : ''}
+                  scope={state.settings[0]?.labelEditorScope}
+                />
+              )}
             </div>
           )}
           {page === 'Events' && (
-            <WorkspaceTabs label="Events sections" value={sub === 'Booth Layouts' ? 'Booth Layouts' : 'Calendar'}
-              tabs={['Calendar', 'Booth Layouts'].map((value) => ({ value, label: value }))}
-              onChange={(value) => go('Events', value === 'Calendar' ? (sub === 'Booth Layouts' ? 'Month' : sub) : value)}>
+            <WorkspaceTabs label="Events sections" value={sub === 'Booth Layouts' ? 'Booth Layouts' : eventsPlanner ? 'Planner' : 'Calendar'}
+              tabs={['Calendar', 'Planner', 'Booth Layouts'].map((value) => ({ value, label: value }))}
+              onChange={(value) => { setEventsPlanner(value === 'Planner'); go('Events', value === 'Booth Layouts' ? value : sub === 'Booth Layouts' ? 'Month' : sub) }}>
               {sub === 'Booth Layouts' ? (
                 <BoothPlanner state={state} />
-              ) : (
+              ) : eventsPlanner ? planner : (
                 <EventsWorkspace
                   state={state}
                   role={role}
@@ -2041,6 +2085,8 @@ export function WorkspaceApp() {
                   busy={busy}
                   mutate={mutate}
                   openRecord={open}
+                  requestedEvent={plannerEvent}
+                  onRequestedEventHandled={() => setPlannerEvent(undefined)}
                   createRequested={eventCreateRequest}
                   onCreateRequestHandled={() => setEventCreateRequest(false)}
                   onDirty={(dirty) => {
@@ -2831,12 +2877,21 @@ export function WorkspaceApp() {
                     </>
                   ) : (
                     <>
+                      <div className="button-row" aria-label="Production view">
+                        <button className="btn secondary" aria-pressed={!productionPlanner} onClick={() => setProductionPlanner(false)}>Board</button>
+                        <button className="btn secondary" aria-pressed={productionPlanner} onClick={() => setProductionPlanner(true)}>Planner</button>
+                      </div>
+                      {productionPlanner ? planner : (
                       <ProductionKanban
                         state={state}
                         busy={busy}
                         canPlan={ready && ['Owner', 'Manager'].includes(role)}
                         canComplete={ready && ['Owner', 'Manager', 'Production Staff'].includes(role)}
                         mutate={mutate}
+                        openMarketEditor={eventId => {
+                          open('batch')
+                          setDraft(previous => ({ ...previous, initialPlanType: 'market', initialEventId: eventId }))
+                        }}
                         openRecord={(kind, item) => open(kind, item, false, false, false, true)}
                         addToShoppingList={async (runId, items) => {
                           const response = await fetch('/api/workspace?groceryList=1', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'runShortages', runId, items }) })
@@ -2857,7 +2912,8 @@ export function WorkspaceApp() {
                           { label: 'Record waste or adjustment', action: () => open('adjust-picker') },
                         ]}
                       />
-                      <details className="production-board-more"><summary>All runs (classic board)</summary>
+                      )}
+                      <details hidden={productionPlanner} className="production-board-more"><summary>All runs (classic board)</summary>
                       <ProductionBoard state={state} busy={busy}
                         mutate={mutate}
                         reconcile={open}
@@ -2868,7 +2924,7 @@ export function WorkspaceApp() {
                         canComplete={ready && ['Owner', 'Manager', 'Production Staff'].includes(role)}
                         open={(run, destination) => open(run.productionVersion || run.status === 'completed' ? 'batch-detail' : ['scheduled', 'planned'].includes(run.status) ? 'production' : 'complete', run, false, false, destination === 'Completed', true)} />
                       </details>
-                      <details className="production-board-more"><summary>Batch history and compound prep</summary><div className="production-layout">
+                      <details hidden={productionPlanner} className="production-board-more"><summary>Batch history and compound prep</summary><div className="production-layout">
                         <section className="panel">
                           <div className="panel-heading">
                             <div>
@@ -3098,6 +3154,7 @@ export function WorkspaceApp() {
                   role={role}
                 />
               )}
+              {route.section === 'Finance' && ['Owner', 'Manager', 'Read-only Accountant'].includes(role) && <LeftoversReport state={state} />}
               {['Finance', 'Purchasing'].includes(route.section) && (
                 <FinanceWorkspace
                   workspace={state}
@@ -3627,6 +3684,13 @@ export function WorkspaceApp() {
               {page === 'Settings' && (
                 <SettingsWorkspace
                   onWorkspace={setState}
+                  assistantIntegration={ready && !demo && (
+                    <RemoteAssistantConnection
+                      requestId={parseWorkspaceHash(typeof window === 'undefined' ? '' : window.location.hash).query.get('assistant') || ''}
+                      scope={state.settings[0]?.labelEditorScope || ''}
+                      onWorkspace={setState}
+                    />
+                  )}
                   squareIntegration={<SquareIntegration allowed={ready && role === 'Owner' && !demo} onWorkspace={setState} />}
                   openTaxReports={() => go('Finances', 'Tax center')}
                   isOwner={ready && role === 'Owner'}
@@ -6043,6 +6107,7 @@ export function WorkspaceApp() {
               initialShortages={draft.productionShortages}
               receiveShortage={(data) => mutate('receive', 'ingredients', data, true)}
               initialEventId={draft.initialEventId}
+              initialPlanType={draft.initialPlanType}
               openAssortment={(productId) => openAssortment(productId, selected?.id)}
               openLinkedRun={selected ? (component) => {
                 basketReturn.current = selected.id
@@ -6323,6 +6388,7 @@ export function WorkspaceApp() {
           )}
           {modal === 'batch-detail' && selected && (
             <>
+              {selected.status === 'completed' && canEditPlanner && <RecordLeftovers state={state} sourceKind="run" sourceId={selected.id} mutate={mutate} />}
               {selected.costSnapshot && (
                 <details className="calculation-box">
                   <summary>View calculation · historical batch cost</summary>

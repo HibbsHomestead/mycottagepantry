@@ -30,7 +30,7 @@ const sections = [
     example: 'Buy by the bag. Measure by the gram. See the cost per loaf.',
     note: 'Weight-to-volume conversions need ingredient-specific evidence. Cottage Pantry does not guess density or guarantee a profit.',
     image: 'costing',
-    alt: 'Actual white bread recipe detail with ingredient costs, labor, overhead and per-loaf costing',
+    alt: 'Demonstration chocolate chip cookie recipe with ingredient, batch and per-cookie costs',
     availability: [{ label: 'Costing & pricing', feature: 'recipeCosting' }],
   },
   {
@@ -109,7 +109,7 @@ const sections = [
       'Use the same white bread product to build a label, add your logo and save the design for the next bake.',
     note: 'Review ingredient order, allergens and applicable labeling requirements yourself. A printed label is not a compliance certification.',
     image: 'labels',
-    alt: 'Actual label design oven and a demonstration label for Homestyle White Bread Loaf',
+    alt: 'Saved demonstration label designs, including Homestyle White Bread Loaf',
     availability: [
       { label: 'Standard layouts', feature: 'standardLabels' },
       { label: 'Full designer', feature: 'labels' },
@@ -131,7 +131,7 @@ const sections = [
       'Record the loaves sold and the market fee. Review those records and export the relevant tax-period information.',
     note: 'Reports reflect the records entered and their calculation basis; not every report has date filtering. Tax exports do not file returns. Live sales sync and bank synchronization are unavailable.',
     image: 'finances',
-    alt: 'Finance Register with a demonstration market sale and stall fee',
+    alt: 'Finance Register with demonstration bookkeeping entries',
     availability: [
       { label: 'Financial records & reports', feature: 'finance' },
     ],
@@ -211,13 +211,13 @@ function FeatureScreenshot({
       <source
         media="(max-width: 780px)"
         srcSet={`/screenshots/features-${image}-mobile.webp`}
-        width="1440"
-        height="960"
+        width="390"
+        height="844"
       />
       <img
         src={`/screenshots/features-${image}.webp`}
-        width="2880"
-        height="1920"
+        width="1440"
+        height="1120"
         alt={alt}
         loading={lazy ? 'lazy' : 'eager'}
       />

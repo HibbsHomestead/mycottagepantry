@@ -96,7 +96,13 @@ export function safeWorkspaceReturn(value: string | null | undefined) {
     )
       return '/oven'
     const filters = new URLSearchParams(hashQuery)
-    if ([...filters.keys()].some((key) => !['search', 'filter'].includes(key)))
+    const assistantRequest = filters.get('assistant')
+    const assistantConsent =
+      section === 'Settings' && tab === 'Integrations' &&
+      typeof assistantRequest === 'string' &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(assistantRequest)
+    if ([...filters.keys()].some((key) =>
+      !['search', 'filter'].includes(key) && !(key === 'assistant' && assistantConsent)))
       return '/oven'
     return (
       path +

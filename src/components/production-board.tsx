@@ -176,7 +176,7 @@ function runContext(run: Item, state: Workspace) {
       ? 'Basket assembly'
       : run.orderId
         ? 'Customer order'
-        : eventIds.length
+        : eventIds.length || run.planType === 'market'
           ? 'Market / event'
           : 'Stock replenishment',
     stage: productionStage(run, state),

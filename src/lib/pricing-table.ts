@@ -51,7 +51,7 @@ export function pricingCell(plan: PlanId, id: FeatureId): PricingCell {
 
   if (
     id === 'basicProductWorkflows' &&
-    (plan === 'mixing-bowl' || plan === 'bakers-bench')
+    plan === 'bakers-bench'
   )
     return { status: 'planned', text: 'Coming soon', note: '' }
 

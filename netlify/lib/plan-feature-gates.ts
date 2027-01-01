@@ -128,6 +128,8 @@ export function requestFeatures({
         out.add('fabricInventory')
       else out.add('inventory')
       break
+    case 'recordLeftovers':
+    case 'plannerUpdate':
     case 'productionSave':
     case 'productionComplete':
     case 'productionRecordActuals':

@@ -1,3 +1,5 @@
+import { saleableLeftover } from '@/lib/leftovers'
+import { OvenReportAction } from './oven-report-action'
 import { FormErrorNotice } from './form-error-notice'
 import { withWorkspaceIdentity } from '@/lib/identity-session'
 import { useEditorLeaveGuard } from '@/lib/editor-checkpoint'
@@ -174,7 +176,7 @@ export function FinanceWorkspace({
   onCreatePantryItem?: (kind: 'ingredient' | 'packaging') => void
   onNavigate?: (section: string) => void
 }) {
-  const saleProducts = w.products.filter((product) => product.unpackagedOutput !== true &&
+  const saleProducts = w.products.filter((product) => saleableLeftover(product, ovenToday(w.settings[0])) && product.unpackagedOutput !== true &&
     (product.workflow !== 'kit' || (isMixedPack(product) && product.status === 'active' && !product.archived)))
   const [tab, setTab] = useState('Consignors'),
     [receipt, setReceipt] = useState<Item | null>(null),
@@ -726,6 +728,10 @@ export function FinanceWorkspace({
             <div className="panel-heading">
               <div>
                 <h2>Receipt inbox</h2>
+                {ready && (
+                  <OvenReportAction kind="purchases" today={ovenToday(w.settings?.[0])}
+                    from={receiptFrom} to={receiptTo} scope={w.settings?.[0]?.labelEditorScope} />
+                )}
                 <div className="book-filters">
                   <Field label="Search receipts">
                     <input

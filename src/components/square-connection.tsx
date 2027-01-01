@@ -148,7 +148,7 @@ export function SquareConnection({
                     "Square connection is not available yet. Contact support."}
                 </p>
               )}
-              {!!view.locations?.length && (
+              {!view.planRequired && !!view.locations?.length && (
                 <fieldset>
                   <legend>Locations to review</legend>
                   {view.locations.map((l: any) => (
@@ -171,7 +171,7 @@ export function SquareConnection({
               )}
             </>
           )}
-          {!!view?.locations?.length && (
+          {!view?.planRequired && !!view?.locations?.length && (
             <button
               type="button"
               className="btn secondary"
@@ -181,7 +181,7 @@ export function SquareConnection({
               Save locations &amp; verify access
             </button>
           )}
-          {view?.configured &&
+          {view?.configured && !view.planRequired &&
             ["connected", "sync_failed"].includes(view?.status) &&
             !!view?.selectedLocations?.length && (
               <>
@@ -247,7 +247,7 @@ export function SquareConnection({
             <button
               type="button"
               className="btn"
-              disabled={!allowed || busy || !view?.configured}
+              disabled={!allowed || busy || !view?.configured || view.planRequired}
               onClick={() => void request("connect")}
             >
               {busy

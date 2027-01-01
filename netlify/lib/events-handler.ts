@@ -157,6 +157,8 @@ export async function handleEvent(
   if (data.kind === 'pickup') {
     if (!['Awaiting pickup', 'Picked up'].includes(data.pickupStatus))
       throw new Error('Choose a pickup status.')
+    link.plannerDate = existing?.plannerDate
+    link.plannerTime = existing?.plannerTime
     link.pickupStatus = data.pickupStatus
     link.pickedUpAt =
       data.pickupStatus === 'Picked up'
