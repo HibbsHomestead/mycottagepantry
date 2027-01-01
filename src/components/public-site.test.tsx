@@ -20,7 +20,8 @@ vi.mock('@/lib/session.functions', () => ({
 import { SignupPage } from './signup-page'
 import { tourPlanScope } from './product-tour'
 import { launchFeatures } from '@/lib/launch-plans'
-import { featurePresentation, publicPlans } from '@/lib/plan-presentation'
+import { publicPlans } from '@/lib/plan-presentation'
+import { pricingCell, pricingGroups } from '@/lib/pricing-table'
 import {
   HomePage,
   FeaturesPage,
@@ -87,8 +88,7 @@ it('compares approved prices, verified purchase availability, user allowances an
   })
   for (const [name, price, id] of [
     ['Free', '$0', 'free'],
-    ['Mixing Bowl', '$10', 'mixing-bowl'],
-    ['Baker’s Bench', '$20', 'bakers-bench'],
+    ['Baker’s Bench', '$15', 'bakers-bench'],
     ['Cottage Kitchen', '$30', 'cottage-kitchen'],
     ['Cottage Mercantile', '$40', 'cottage-mercantile'],
   ]) {
@@ -103,12 +103,13 @@ it('compares approved prices, verified purchase availability, user allowances an
     ).toHaveAttribute('href', `/signup?plan=${id}&returnTo=%2Foven%2Fbilling`)
   }
   expect(comparison).not.toHaveTextContent(/\$25|\$50|annual|trial/i)
+  expect(comparison).not.toHaveTextContent('Mixing Bowl')
   expect(comparison).toHaveTextContent('Cottage Mercantile')
   expect(comparison).not.toHaveTextContent(
     /total users|including the owner|unlimited users/i,
   )
-  expect(comparison).toHaveTextContent('excludes resale and consignment')
-  expect(comparison).toHaveTextContent('Proposed record limits are not active')
+  expect(comparison).toHaveTextContent('Handmade goods only.')
+  expect(comparison).toHaveTextContent('25 recipe and 25 product caps')
   expect(
     [...comparison.querySelectorAll('.plan-status')].filter((n) =>
       /not (yet )?available for purchase/i.test(n.textContent || ''),
@@ -118,23 +119,22 @@ it('compares approved prices, verified purchase availability, user allowances an
   expect(comparison).toHaveTextContent('Coming soon')
   expect(within(comparison).getByRole('table')).toBeInTheDocument()
   const table = within(comparison).getByRole('table')
-  for (const feature of launchFeatures) {
+  for (const id of pricingGroups.flatMap(group => [...group.features])) {
+    const feature = launchFeatures.find(entry => entry.id === id)!
     const labels = within(table).getAllByRole('rowheader', {
       name: feature.label,
     })
     expect(labels).toHaveLength(1)
     const cells = within(labels[0].closest('tr')!).getAllByRole('cell')
     publicPlans.forEach((plan, index) => {
-      const expected = featurePresentation(plan.id, feature.id)
+      const expected = pricingCell(plan.id, feature.id)
       expect(cells[index].textContent?.includes('✓')).toBe(
         expected.status === 'implemented',
       )
       if (expected.status !== 'excluded')
         expect(cells[index]).toHaveTextContent(expected.text)
       else
-        expect(
-          within(cells[index]).getByLabelText('Not included'),
-        ).toBeInTheDocument()
+        expect(cells[index]).toHaveTextContent('Not included')
     })
   }
   for (const link of screen.getAllByRole('link', { name: /^Get Started/ }))

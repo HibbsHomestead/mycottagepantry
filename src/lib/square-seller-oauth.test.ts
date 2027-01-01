@@ -4,10 +4,12 @@ import { randomBytes } from "node:crypto";
 const session = vi.hoisted(() => ({
   authFailure: false,
   schemaFailure: false,
+  paid: true,
   org: "org-a",
   role: "Owner",
   data: new Map<string, any>(),
 }));
+vi.mock("../../netlify/lib/assistant-access", () => ({ readAssistantPlan: async () => session.paid ? "bakers-bench" : null }));
 const client = {
   query: vi.fn(async (sql: string, args: any[] = []) => {
     const key = args[0] + ":" + args[1];
@@ -73,6 +75,7 @@ async function call(action?: string, extra: any = {}) {
 beforeEach(() => {
   session.authFailure = false;
   session.schemaFailure = false;
+  session.paid = true;
   session.data.clear();
   session.org = "org-a";
   session.role = "Owner";
@@ -457,4 +460,12 @@ it("validates UTC calendar dates on the server", async () => {
   );
   expect(() => squareUtcInput("2026-02-30T09:30", undefined)).toThrow();
   expect(() => squareUtcInput("2026-11-23T09:30-05:00", undefined)).toThrow();
+});
+
+it("rejects initiation on Free without creating an authorization request", async () => {
+  session.paid = false;
+  const response = await call("connect");
+  expect(response.status).toBe(403);
+  expect((await response.json()).code).toBe("PLAN_REQUIRED");
+  expect(session.data.size).toBe(0);
 });

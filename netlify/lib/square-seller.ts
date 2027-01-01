@@ -50,6 +50,25 @@ function key(environment: SquareEnvironment) {
     .update('cottage-pantry:seller-sales:v1:' + c.secret)
     .digest()
 }
+export function signSellerState(
+  nonce: string,
+  environment: SquareEnvironment,
+  org: string,
+  actor: string,
+  origin: string,
+) {
+  const mac = createHmac('sha256', key(environment))
+    .update(JSON.stringify(['seller-oauth', environment, org, actor, origin, nonce]))
+    .digest('base64url')
+  return nonce + '.' + mac
+}
+export function validSellerState(
+  value: string, environment: SquareEnvironment, org: string, actor: string, origin: string,
+) {
+  const [nonce, signature, extra] = value.split('.')
+  if (extra !== undefined || !/^[\w-]{43}$/.test(nonce) || !/^[\w-]{43}$/.test(signature || '')) return false
+  return timingSafeEqual(Buffer.from(value), Buffer.from(signSellerState(nonce, environment, org, actor, origin)))
+}
 export function sealSeller(
   value: unknown,
   environment: SquareEnvironment,

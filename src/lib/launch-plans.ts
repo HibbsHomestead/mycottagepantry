@@ -359,7 +359,7 @@ export const launchFeatures = [
     status: 'implemented',
     plans: paidPlans,
     testing: 'tested',
-    gap: 'Proposed lower-tier basic scope so Mixing Bowl keeps selling handmade/resale items; Free keeps product identity only.',
+    gap: 'Proposed lower-tier basic scope for handmade and resale items; Free keeps product identity only.',
   },
   {
     id: 'resaleMerchandise',

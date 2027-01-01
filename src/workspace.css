@@ -2446,3 +2446,25 @@ textarea,
   padding: 10px 12px;
   font-size: max(var(--interface-text-min, 0px), 14px);
 }
+
+.oven-report-dialog {
+  max-width: min(760px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.oven-report-preview {
+  display: grid;
+  gap: 14px;
+}
+.oven-report-table {
+  overflow-x: auto;
+}
+.oven-report-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.oven-report-table :is(th, td) {
+  text-align: start;
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--border);
+}

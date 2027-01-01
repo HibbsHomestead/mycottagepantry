@@ -290,7 +290,7 @@ const demoSlides = [
   {
     image: 'home-products',
     label: 'Products',
-    description: 'Product photos, prices and stock',
+    description: 'Demonstration product catalog and product counts',
   },
   {
     image: 'pantry',
@@ -310,7 +310,7 @@ const demoSlides = [
   {
     image: 'finances',
     label: 'Business results',
-    description: 'The Finance Tax Center in the demo oven',
+    description: 'The Finance Register in the demonstration oven',
   },
 ]
 
@@ -352,8 +352,8 @@ function HomeReel() {
           src={'/screenshots/' + slide.image + '.webp'}
           alt={slide.description}
           width={1440}
-          height={960}
-          loading={index === 0 ? 'eager' : 'lazy'}
+          height={1120}
+          loading="eager"
           decoding="async"
         />
       </div>
@@ -381,7 +381,10 @@ function HomeReel() {
         </button>
       </div>
       <figcaption aria-live={playing ? 'off' : 'polite'}>
-        {slide.label} · Actual oven · demonstration data
+        <span>{slide.label} · Actual oven · demonstration data</span>
+        <span className="home-reel-tagline">
+          From a bag of flour to a better-informed price.
+        </span>
       </figcaption>
     </figure>
   )
@@ -430,9 +433,6 @@ export function HomePage() {
             </span>
           </div>
           <HomeReel />
-          <div className="hero-note">
-            From a bag of flour to a better-informed price.
-          </div>
           <div className="home-badge">
             <img
               src="/brand/cottage-pantry-logo-transparent.webp"

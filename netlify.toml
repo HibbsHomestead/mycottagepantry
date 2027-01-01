@@ -14,6 +14,9 @@
   external_node_modules = ["pdfjs-dist", "@napi-rs/canvas", "@resvg/resvg-js"]
   included_files = ["public/label-fonts/**", "public/artwork/**"]
 
+[functions.assistant-mcp]
+  included_files = ["netlify/lib/assistant-book/*.md"]
+
 # Runtime file tracing can also discover copies in generated development/build
 # directories. The workspace needs only the source assets above, never those
 # copies. Scope exclusions here so the framework's generated server stays intact.

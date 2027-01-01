@@ -1,3 +1,6 @@
+import { recordLeftovers } from '../lib/leftover-handler'
+import { saleableLeftover } from '../../src/lib/leftovers'
+import { changePlanner } from '../lib/oven-planner-handler'
 import { hasLegacyOvenPermission, legacyWorkspaceMutationRestriction } from '../lib/oven-authorization'
 import { labelFontMetrics } from '../../src/lib/label-font-metrics'
 import { handleAssortmentLabel } from '../lib/assortment-label-handler'
@@ -51,6 +54,9 @@ import {
   stockPrepTypeReason,
 } from '../../src/lib/stock-prep'
 import { rapidCountCommand } from '../../src/lib/rapid-count'
+import { handleOvenReport } from '../lib/oven-report-handler'
+import { assistantPlan } from '../lib/assistant-access'
+import { assistantConnection } from '../lib/assistant-connection'
 import { effectiveAccess, latestManualGrant } from '../lib/manual-access'
 import {
   assertSavedLabelOutput,
@@ -487,6 +493,47 @@ export default async (req: Request, context: Context) => {
       manualGrant,
       business.identity_owner,
     )
+    if (requestUrl.searchParams.has('report')) {
+      const response = await handleOvenReport(req, client, {
+        org, actor: user.id, role, demo: !!sandbox,
+        paid: !!assistantPlan(managedBilling, manualGrant, business.identity_owner),
+        suspended: resolvedAccess.suspended,
+      })
+      await client.query('COMMIT')
+      return response
+    }
+    if (requestUrl.searchParams.has('assistantConnection')) {
+      if (sandbox) {
+        await client.query('ROLLBACK')
+        return Response.json(
+          { error: 'Sign in to your private Oven to connect.' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } },
+        )
+      }
+      const outcome = await assistantConnection(req, client, {
+        business_id: org,
+        identity_id: user.id,
+        businessName: business.business_name,
+        owner: business.identity_owner,
+        role,
+      })
+      if (outcome instanceof Response) {
+        await client.query('COMMIT')
+        return outcome
+      }
+      const headers = new Headers(req.headers)
+      headers.delete('content-length')
+      requestUrl.search = ''
+      req = new Request(requestUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'save',
+          table: 'ingredients',
+          data: outcome.ingredient,
+        }),
+      })
+    }
     if (requestUrl.searchParams.has('boothLayouts')) {
       if (!expectedEditorScope) {
         await client.query('ROLLBACK')
@@ -812,6 +859,8 @@ export default async (req: Request, context: Context) => {
           delete view.priceSearchCaches
           if (!hasLegacyOvenPermission(role, 'ownerOnly')) delete view.priceSearchConnection
           delete view.priceSearchRequests
+          view.personalPlanner = s.plannerPersonal?.[user?.id || 'demo-owner']
+          delete view.plannerPersonal
           delete view.assistantRequests
           delete view.assistantConnections
           delete view.printerTestJobs
@@ -2783,7 +2832,9 @@ export default async (req: Request, context: Context) => {
       if (state.sales.some((s) => s.id === item.id))
         throw new Error('Recorded sales are immutable. Use a refund.')
       const p = state.products.find((p) => p.id === item.productId)
-      if (!p) throw new Error('Choose a product.')
+      if (!p || !saleableLeftover(p, ovenToday(state.settings[0]))) throw new Error('Choose an available product. Expired or depleted leftovers cannot be sold.')
+      if (p.leftoverOrigin) item.leftoverOrigin = p.leftoverOrigin
+      else delete item.leftoverOrigin
       if (p.unpackagedOutput === true)
         throw new Error('Unpackaged production output is for assembly, not direct sale.')
       if (p.workflow === 'kit' && !isMixedPack(p))
@@ -3168,7 +3219,11 @@ export default async (req: Request, context: Context) => {
         throw new Error(
           'Use the Production board to plan basket contents and assembly.',
         )
-      if (['squareApiImport','squareStage','squareReview','squareCommit','squareUndo'].includes(action)) {
+      if (action === 'recordLeftovers' && table === 'settings') {
+        await recordLeftovers(data, { ...stockContext(), audit, role, recordSale })
+      } else if (action === 'plannerUpdate' && table === 'settings') {
+        await changePlanner(data, { client, org, role, state, save, audit, actor: user?.id || 'demo-owner' })
+      } else if (['squareApiImport','squareStage','squareReview','squareCommit','squareUndo'].includes(action)) {
         if (!hasLegacyOvenPermission(role, 'workspaceManagement')) throw new Error('Only an Owner or Manager can import or undo sales.')
         await squareSalesAction(action, data, { state, client, org, save, audit, actor: user?.id || 'Demo owner' })
       } else if (['itemDeleteCheck', 'itemDelete', 'itemArchive'].includes(action)) {
@@ -5003,7 +5058,7 @@ export default async (req: Request, context: Context) => {
         }
         if (table === 'settings') {
           item.defaultPriceTaxMode = state.settings[0]?.defaultPriceTaxMode
-          for (const key of ['logoAssetId', 'logoAlt', 'logoFit', 'savedLabelBusinessLogos'])
+          for (const key of ['logoAssetId', 'logoAlt', 'logoFit', 'savedLabelBusinessLogos', 'plannerPersonal', 'plannerPlacements', 'leftoverSessions', 'leftoverOutcomes'])
             item[key] = state.settings[0]?.[key]
           item.labelFontPreferences =
             state.settings[0]?.labelFontPreferences || {}

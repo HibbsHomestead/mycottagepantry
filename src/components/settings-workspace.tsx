@@ -89,10 +89,12 @@ export function SettingsWorkspace({
   openTaxReports,
   isOwner,
   squareIntegration,
+  assistantIntegration,
   onWorkspace,
 }: {
   workspace: Workspace;
   squareIntegration?: ReactNode;
+  assistantIntegration?: ReactNode;
   onWorkspace?: (workspace: Workspace) => void;
   isOwner?: boolean;
   openTaxReports?: () => void;
@@ -529,6 +531,7 @@ export function SettingsWorkspace({
           )}
           {selected === "Integrations" && (
             <>
+              {assistantIntegration}
               {squareIntegration}
               <div className="integration-row">
                 <Receipt size={23} aria-hidden="true" />

@@ -15,7 +15,7 @@ import { convertStockBalance, inventoryQuantity } from '@/lib/inventory-quantity
 import { SectionCategoryTools } from './section-categories'
 import { assignedCategoryId } from '@/lib/section-categories'
 import type { CategoryScope } from '@/lib/category-details'
-import { barcodeMatches } from '@/lib/barcodes'
+import { filterPantryStock } from '@/lib/pantry-stock-filter'
 import { PantryPhoto } from './pantry-photo'
 import { pantryDisplayUnit, precise, stockStatus } from '@/lib/ingredients'
 import { useState, useEffect, type ReactNode } from 'react'
@@ -163,8 +163,6 @@ export function PantryInventory({
     ['threshold', 'Reorder point'],
     ['vendor', 'Preferred vendor'],
   ] as const
-  const today = new Date().toISOString().slice(0, 10),
-    next = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
   const reviewReasons = new Map(
     ingredients.map((item) => [
       item.id,
@@ -178,67 +176,11 @@ export function PantryInventory({
     if (isFabric(item) && reason !== 'import') open('ingredient-edit', item)
     else open('ingredient-detail', { ...item, reviewSetup: reason })
   }
-  const low = ingredients.filter(
-      (i) => i.trackInventory !== false && i.quantity <= i.threshold,
-    ),
-    expiring = ingredients.filter(
-      (i) =>
-        supportsExpiry(i) &&
-        i.expires &&
-        i.expires >= today &&
-        i.expires <= next,
-    )
-  let exactBarcodeItems = new Set<string>()
-  if (search.trim()) {
-    try {
-      exactBarcodeItems = new Set(
-        barcodeMatches(ingredients, search).map((m) => m.item.id),
-      )
-    } catch {
-      /* Ordinary search remains available for any text. */
-    }
-  }
-  const filtered = ingredients
-    .filter(
-      (i) =>
-        [
-          i.name,
-          i.brand,
-          i.category,
-          i.vendor,
-          i.barcode,
-          i.sku,
-          i.color,
-          i.pattern,
-          i.collection,
-          i.pieceId,
-          i.storageLocation,
-          ...(i.purchaseOffers || []).map((o: any) => o.barcode),
-        ].some((v) =>
-          String(v || '')
-            .toLowerCase()
-            .includes(search.toLowerCase()),
-        ) || exactBarcodeItems.has(i.id),
-    )
-    .filter((i) =>
-      filter === 'Low stock'
-        ? low.includes(i)
-        : filter === 'Needs review'
-          ? needsReview.includes(i)
-          : filter === 'Expiring soon'
-            ? expiring.includes(i)
-            : filter === 'Expired'
-              ? supportsExpiry(i) && i.expires && i.expires < today
-              : filter === 'Craft materials'
-                ? i.usedAs === 'material'
-                : filter === 'Ingredients'
-                  ? i.usedAs === 'ingredient'
-                  : filter === 'Packaging'
-                    ? i.usedAs === 'packaging'
-                    : filter === 'Supplies'
-                      ? i.usedAs === 'supply'
-                      : true,
-    )
+  const low = ingredients.filter((item) => item.trackInventory !== false && item.quantity <= item.threshold)
+  const filtered = filterPantryStock(
+    ingredients, search, filter, workspace?.settings?.[0],
+    (item) => !!reviewReasons.get(item.id)?.length,
+  )
   const rows = sortIngredients(
     filtered.filter(
       (i) =>

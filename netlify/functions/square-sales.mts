@@ -1,6 +1,7 @@
 import { tracePattern } from "../../src/lib/access-state";
 import { deploymentRuntime } from "../lib/runtime-environment";
-import { randomBytes, createHash } from "node:crypto";
+import { readAssistantPlan } from "../lib/assistant-access";
+import { randomBytes, createHash, randomUUID } from "node:crypto";
 import {
   registrationActor,
   registrationTransaction,
@@ -19,6 +20,8 @@ import {
   sellerSample,
   sealSeller,
   signSquareReview,
+  signSellerState,
+  validSellerState,
   type SquareEnvironment,
 } from "../lib/square-seller";
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -83,9 +86,26 @@ export default async (request: Request) => {
           "The business Owner must manage the Square connection.",
         );
       ownerVerified = true;
+      stage = "plan";
+      let eligible = true;
+      if (input.action !== "disconnect") {
+        const owner = (
+          await client.query(
+            "SELECT identity_owner FROM businesses WHERE id=$1",
+            [member.id],
+          )
+        ).rows[0]?.identity_owner;
+        eligible = !!(await readAssistantPlan(client, member.id, owner));
+        if (!eligible && (request.method !== "GET" || callback))
+          throw new RegistrationError(
+            403,
+            "PLAN_REQUIRED",
+            "Square requires a paid Oven plan. Upgrade to connect Square, or use the CSV import.",
+          );
+      }
       stage = "configuration";
       const config = sellerConfig(environment);
-      if (!config.ready) {
+      if (!config.ready && eligible && input.action !== "disconnect") {
         if (request.method === "GET" && !callback)
           return { view: sellerView({}, environment) };
         throw new RegistrationError(
@@ -94,6 +114,26 @@ export default async (request: Request) => {
           config.setupError!,
         );
       }
+      if (
+        environment === "production" &&
+        url.origin !== "https://mycottagepantry.com" &&
+        (callback || input.action === "connect")
+      )
+        throw new RegistrationError(
+          400,
+          "ORIGIN_REQUIRED",
+          "Open mycottagepantry.com to authorize Square.",
+        );
+      const logConnection = (type: string, result: string) =>
+        client.query(
+          "INSERT INTO activity(id,business_id,data,created_by,updated_by) VALUES($1,$2,$3,$4,$4)",
+          [
+            randomUUID(),
+            member.id,
+            JSON.stringify({ type, result, date: new Date().toISOString() }),
+            actor.id,
+          ],
+        );
       stage = "schema";
       await client.query("SELECT id FROM businesses WHERE id=$1 FOR UPDATE", [
         member.id,
@@ -117,6 +157,13 @@ export default async (request: Request) => {
         const state = url.searchParams.get("state") || "";
         if (
           !cookie ||
+          !validSellerState(
+            state,
+            environment,
+            member.id,
+            actor.id,
+            url.origin,
+          ) ||
           hash(state) !== data.oauth?.hash ||
           hash(cookie) !== data.oauth?.browser ||
           data.oauth?.actor !== actor.id ||
@@ -132,6 +179,7 @@ export default async (request: Request) => {
           data.error =
             "Square authorization was declined. Connect again when ready.";
           await saveSeller(client, member.id, environment, data);
+          await logConnection("squareConnect", "declined");
           return {
             redirect:
               url.origin +
@@ -190,6 +238,10 @@ export default async (request: Request) => {
           data.error = (e as Error).message;
         }
         await saveSeller(client, member.id, environment, data);
+        await logConnection(
+          "squareConnect",
+          data.status === "connected" ? "connected" : "reconnect_required",
+        );
         return {
           redirect:
             url.origin +
@@ -203,12 +255,25 @@ export default async (request: Request) => {
           view: {
             ...sellerView(data, environment),
             businessName: member.business_name,
+            ...(eligible
+              ? {}
+              : {
+                  planRequired: true,
+                  error:
+                    "Square requires a paid Oven plan. Upgrade to connect Square, or use the CSV import.",
+                }),
           },
         };
       if (input.action === "connect") {
         if (member.role !== "Owner")
           throw new Error("The business Owner must authorize Square.");
-        const state = randomBytes(32).toString("base64url"),
+        const state = signSellerState(
+            randomBytes(32).toString("base64url"),
+            environment,
+            member.id,
+            actor.id,
+            url.origin,
+          ),
           browser = randomBytes(32).toString("base64url");
         data.oauth = {
           hash: hash(state),
@@ -233,6 +298,7 @@ export default async (request: Request) => {
       if (input.action === "disconnect") {
         if (member.role !== "Owner" || input.confirm !== true)
           throw new Error("The Owner must explicitly confirm Disconnect.");
+        let revocationFailed = false;
         if (data.credential) {
           try {
             const token = await sellerCredential(
@@ -247,7 +313,7 @@ export default async (request: Request) => {
               revoke_only_access_token: true,
             });
           } catch {
-            /* Remove local access even if Square revocation is unavailable. */
+            revocationFailed = true;
           }
         }
         // Only connection credentials are removed. Reporting history is preserved.
@@ -255,7 +321,21 @@ export default async (request: Request) => {
           status: "not_connected",
           lastSuccessfulSync: data.lastSuccessfulSync || null,
         });
-        return { view: sellerView({ status: "not_connected" }, environment) };
+        await logConnection(
+          "squareDisconnect",
+          revocationFailed ? "local_only" : "disconnected",
+        );
+        return {
+          view: sellerView(
+            {
+              status: "not_connected",
+              error: revocationFailed
+                ? "Disconnected here. Square could not confirm revocation. Remove Cottage Pantry's access in your Square Dashboard."
+                : null,
+            },
+            environment,
+          ),
+        };
       }
       if (!["sample", "locations"].includes(input.action))
         throw new Error("Choose Connect, Disconnect or Review sample.");
@@ -413,6 +493,11 @@ export function squareManagementFailure(error: unknown, stage: string) {
         "Your session is missing or has expired. Sign in to manage Square.",
     };
   const known: Record<string, [number, string]> = {
+    PLAN_REQUIRED: [
+      403,
+      "Square requires a paid Oven plan. Upgrade to connect Square, or use the CSV import.",
+    ],
+    ORIGIN_REQUIRED: [400, "Open mycottagepantry.com to authorize Square."],
     OWNER_REQUIRED: [
       403,
       "The business Owner must manage the Square connection.",

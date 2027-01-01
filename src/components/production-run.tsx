@@ -29,6 +29,7 @@ type Props = ComponentProps<typeof LegacyProductionRun> & {
   heldDraft?: Item
   holdDraft?: (draft?: Item) => void
   initialEventId?: string
+  initialPlanType?: 'preorders' | 'market'
   openLinkedRun?: (run: Item) => void
   returnToBasket?: () => void
   openAssortment?: (productId?: string) => void
@@ -102,6 +103,7 @@ function RunEditor({
   heldDraft,
   holdDraft,
   initialEventId,
+  initialPlanType,
   openLinkedRun,
   returnToBasket,
   openAssortment,
@@ -112,8 +114,9 @@ function RunEditor({
   const [revision, setRevision] = useState(Number(initial?.revision || 0))
   const [status, setStatus] = useState(run?.status || 'draft')
   const [name, setName] = useState(initial?.name || 'Production run')
-  const [date, setDate] = useState(initial?.date || ovenToday(state.settings[0]))
+  const [date, setDate] = useState(initial?.date || state.events?.find(event => event.id === initialEventId)?.startDate || ovenToday(state.settings[0]))
   const [dueDate, setDueDate] = useState(initial?.dueDate || '')
+  const [planType, setPlanType] = useState(initial?.planType || initialPlanType || (initialEventId ? 'market' : 'preorders'))
   const [eventId, setEventId] = useState(initial?.eventId || initialEventId || '')
   const [orderId, setOrderId] = useState(initial?.orderId || '')
   const [note, setNote] = useState(initial?.note || '')
@@ -137,8 +140,8 @@ function RunEditor({
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
   useEffect(() => {
-    if (run?.id === id && !['completed', 'canceled'].includes(status)) holdDraft?.(dirty ? { id, name, revision, date, dueDate, eventId, orderId, note, lines } : undefined)
-  }, [run?.id, holdDraft, dirty, id, name, revision, date, dueDate, eventId, orderId, note, lines, status])
+    if (run?.id === id && !['completed', 'canceled'].includes(status)) holdDraft?.(dirty ? { id, name, revision, date, dueDate, eventId, orderId, planType, note, lines } : undefined)
+  }, [run?.id, holdDraft, dirty, id, name, revision, date, dueDate, eventId, orderId, planType, note, lines, status])
   const saving = useRef(false)
   const terminal = ['completed', 'canceled'].includes(status)
   const started = status === 'scheduled'
@@ -271,6 +274,7 @@ function RunEditor({
         name: name === 'Production run' && lines.length ? lines.map((line) => state.products.find((product) => product.id === line.productId)?.name).filter(Boolean).join(', ') || name : name,
         date,
         dueDate,
+        planType,
         eventId,
         orderId,
         note,
@@ -370,7 +374,7 @@ function RunEditor({
       {dirty && holdDraft && finalRun && <div className="calculation-box">
         <p>Closing keeps these unsaved changes available on this page. Save the run to keep them after a reload.</p>
         <button type="button" className="btn secondary" disabled={busy} onClick={() => {
-          setName(finalRun.name); setDate(finalRun.date); setDueDate(finalRun.dueDate || ''); setEventId(finalRun.eventId || ''); setOrderId(finalRun.orderId || ''); setNote(finalRun.note || ''); setRevision(Number(finalRun.revision || 0)); setLines(productionRunLines(finalRun)); setDirty(false); setError(''); setReview(false)
+          setPlanType(finalRun.planType || 'preorders'); setName(finalRun.name); setDate(finalRun.date); setDueDate(finalRun.dueDate || ''); setEventId(finalRun.eventId || ''); setOrderId(finalRun.orderId || ''); setNote(finalRun.note || ''); setRevision(Number(finalRun.revision || 0)); setLines(productionRunLines(finalRun)); setDirty(false); setError(''); setReview(false)
         }}>Discard unsaved changes</button>
       </div>}
       {!terminal && !reviewing && <p>{started ? managed ? 'Saving actuals as a draft does not post stock. Recording and confirming output posts stock, packs the baskets, and finalizes this run.' : 'Enter actual good and rejected output for every product. Saving output does not post stock.' : 'Save the plan first. Starting the run does not finalize it, reserve materials or move stock.'}</p>}
@@ -418,10 +422,15 @@ function RunEditor({
         <label>Due date (optional)
           <input type="date" value={dueDate} disabled={!canEdit} onChange={(event) => { setDueDate(event.target.value); setDirty(true) }} />
         </label>
+        <label>Plan type
+          <select value={planType} disabled={!canEdit} onChange={(event) => { setPlanType(event.target.value); setDirty(true) }}>
+            <option value="preorders">Pre-orders</option><option value="market">Market / popup</option>
+          </select>
+        </label>
         <label>Market or event (optional)
           <select value={eventId} disabled={!canEdit} onChange={(event) => { setEventId(event.target.value); setDirty(true) }}>
             <option value="">No market or event</option>
-            {(state.events || []).map((event) => <option key={event.id} value={event.id}>{event.name}</option>)}
+            {(state.events || []).map((event) => <option key={event.id} value={event.id}>{event.name} · {event.startDate}</option>)}
           </select>
         </label>
         <label>Customer order invoice (optional)

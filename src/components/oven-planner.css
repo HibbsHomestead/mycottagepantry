@@ -1,0 +1,317 @@
+.oven-planner {
+  background: var(--surface, white);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: clamp(10px, 1.5vw, 22px);
+  min-width: 0;
+}
+.oven-planner-toolbar {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.oven-planner-toolbar > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.oven-planner-rail-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.oven-planner-rail-shell.has-rail {
+  grid-template-columns: minmax(130px, 155px) minmax(0, 1fr);
+}
+.oven-planner-month + aside {
+  grid-column: 2;
+}
+.oven-planner-rail-shell:has(.oven-planner-month) {
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 190px);
+}
+.oven-planner-rail,
+.oven-planner-lists {
+  align-self: start;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 10px;
+  border-inline-end: 1px solid var(--border);
+}
+.oven-planner-mini div,
+.oven-planner-days,
+.oven-planner-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.oven-planner-mini button,
+.oven-planner-week-strip button,
+.oven-planner-cell header button,
+.oven-planner-move {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 3px;
+}
+.oven-planner-mini button[data-today="true"],
+.oven-planner-week-strip button[aria-pressed="true"] {
+  background: var(--primary);
+  color: white;
+  border-radius: 7px;
+}
+.oven-planner [data-muted="true"] {
+  opacity: 0.65;
+}
+.oven-planner-day {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: white;
+  color: #242619;
+}
+.oven-planner-day h3 {
+  margin: 0;
+  padding: 7px 2px;
+  text-align: center;
+  display: grid;
+  gap: 3px;
+  font-size: 14px;
+}
+.oven-planner-day h3 span {
+  margin: auto;
+  border-radius: 7px;
+  background: #efeedf;
+  min-width: 26px;
+  padding: 3px;
+}
+.oven-planner-day[data-today="true"] h3 span {
+  background: #4e562c;
+  color: white;
+}
+.oven-planner-cell {
+  min-width: 0;
+  border-top: 1px solid #e6e2d5;
+  background: var(--band-tint, white);
+  color: #242619;
+}
+.oven-planner-cell header {
+  min-height: 23px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.oven-planner-band .oven-planner-cards {
+  height: clamp(49px, 7vh, 86px);
+  overflow: auto;
+}
+.oven-planner-cards {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 3px;
+  min-height: 35px;
+}
+.oven-planner-card {
+  min-width: 0;
+  background: #fff;
+  color: #252718;
+  border: 1px solid #e0ddcf;
+  border-radius: 6px;
+  display: flex;
+  align-items: flex-start;
+}
+.oven-planner-card-title {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  padding: 4px;
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  min-width: 0;
+  font-size: 12px;
+}
+.oven-planner-card-title span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.oven-planner-card small {
+  display: block;
+}
+.oven-planner-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  background: #7a7890;
+  border-radius: 50%;
+}
+.oven-planner-dot[data-status="Ingredients"] {
+  background: #b47726;
+}
+.oven-planner-dot[data-status="Made"] {
+  background: #396f82;
+}
+.oven-planner-dot[data-status="Done"] {
+  background: #527140;
+}
+.oven-planner-week-strip,
+.oven-planner-print-title {
+  display: none;
+}
+.oven-planner-lined,
+.oven-planner-dotpad textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  color: #292b21;
+  line-height: 23px;
+  border: 1px solid #cfcdbd;
+  background: repeating-linear-gradient(white 0 22px, #e4e1d1 22px 23px);
+}
+.oven-planner-dotpad {
+  display: block;
+  padding: 3px;
+  font-size: 11px;
+}
+.oven-planner-dotpad textarea {
+  background: radial-gradient(#c9c4b0 1px, white 1px) 0 0 / 8px 8px;
+}
+.oven-planner-month > div {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.oven-planner-month > div[data-today="true"] {
+  outline: 2px solid var(--primary);
+}
+.layout-horizontal {
+  grid-template-columns: minmax(0, 1fr);
+}
+.layout-horizontal .oven-planner-day {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 2fr) minmax(0, 1fr);
+}
+.oven-planner-box .oven-planner-cards {
+  min-height: 66px;
+}
+.layout-seven-boxes .oven-planner-day {
+  min-height: 185px;
+}
+.layout-hourly .oven-planner-hour {
+  min-height: 45px;
+}
+.oven-planner-form {
+  display: grid;
+  gap: 10px;
+  max-height: 67dvh;
+  overflow: auto;
+}
+.oven-planner-form label {
+  display: grid;
+  gap: 4px;
+}
+.oven-planner-band-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto auto auto;
+  gap: 6px;
+  align-items: end;
+}
+.oven-planner-footer {
+  padding-top: 8px;
+  text-align: center;
+}
+@media screen and (max-width: 820px) {
+  .oven-planner-rail-shell.has-rail,
+  .oven-planner-rail-shell:has(.oven-planner-month) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .oven-planner-month + aside {
+    grid-column: 1;
+  }
+  .oven-planner-rail {
+    grid-template-columns: 135px minmax(0, 1fr);
+  }
+  .oven-planner-week-strip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    margin-bottom: 6px;
+    font-size: 11px;
+  }
+  .oven-planner-days {
+    grid-template-columns: minmax(0, 1fr);
+    touch-action: pan-y;
+  }
+  .oven-planner-day[data-active="false"] {
+    display: none;
+  }
+  .oven-planner-month {
+    gap: 1px;
+  }
+  .oven-planner-month .oven-planner-cell header {
+    font-size: 9px;
+    padding-inline: 2px;
+  }
+}
+@media print {
+  @page cottage-planner {
+    size: letter landscape;
+    margin: 9mm;
+  }
+  body:has(.oven-planner[data-print]) * {
+    visibility: hidden;
+  }
+  body:has(.oven-planner[data-print]) .oven-planner,
+  body:has(.oven-planner[data-print]) .oven-planner * {
+    visibility: visible;
+  }
+  .oven-planner[data-print] {
+    page: cottage-planner;
+    width: 100%;
+    padding: 0;
+    background: white;
+    color: black;
+    border: 0;
+    print-color-adjust: exact;
+  }
+  .oven-planner[data-print]
+    :is(
+      .oven-planner-toolbar,
+      .oven-planner-move,
+      .oven-planner-cell header button,
+      .oven-planner-lists button.text-button
+    ) {
+    display: none;
+  }
+  .oven-planner-print-title {
+    display: block;
+    margin-bottom: 8px;
+  }
+  .oven-planner[data-print] .oven-planner-cards {
+    height: auto;
+    min-height: 38px;
+    overflow: visible;
+  }
+  .oven-planner-day {
+    break-inside: avoid;
+  }
+  .oven-planner-days.layout-color-blocks > article:nth-child(4) {
+    border-inline-end: 2px solid #747359;
+  }
+}
+
+.oven-planner-move {
+  touch-action: none;
+}

@@ -2111,3 +2111,46 @@ it('board flow: card stage persists, Save run starts and finalizes once with mad
   expect(Number(find(w.ingredients, input.id).quantity)).toBeLessThan(1000)
   expect((await call('productionSave', 'batches', { ...run, expectedRevision: 3 })).error).toMatch(/read-only/i)
 })
+
+it('keeps planner dates on the existing run and posts leftover transfers and expenses through stock guards', async () => {
+  session.user = 'production-owner-a'
+  const before = await ok()
+  const original = find(before.products, 'loaf')
+  const id = 'planner-leftovers-product'
+  await ok('save', 'products', {
+    id, name: 'Planner fixture bread', recipeId: original.recipeId, workflow: 'food',
+    price: 8, unitsPerPackage: 1, packagingLines: [{ ingredientId: 'bag', quantity: 1, unit: 'each', required: true }], targetMargin: 65,
+  })
+  const runId = 'planner-leftovers-run'
+  const planned = await ok('productionSave', 'batches', {
+    id: runId, name: 'Fixture market plan', status: 'scheduled', date: '2026-11-13', planType: 'market',
+    lines: [{ id: 'planner-leftovers-line', name: 'Planner fixture bread', productId: id, quantity: 3, mapping }],
+  })
+  expect(find(planned.batches, runId).planType).toBe('market')
+  const moved = await ok('plannerUpdate', 'settings', {
+    operation: 'move', kind: 'run', id: runId, lineId: 'planner-leftovers-line',
+    expectedDate: '2026-11-13', date: '2026-11-14', band: 'pack',
+  })
+  expect(find(moved.batches, runId).date).toBe('2026-11-14')
+  expect(moved.ledger).toEqual(planned.ledger)
+  const run = find(moved.batches, runId)
+  const actuals = await ok('productionRecordActuals', 'batches', {
+    id: runId, expectedRevision: run.revision,
+    lines: run.lines.map((line: Item) => ({ ...line, output: 2 })),
+  })
+  const recordedRun = find(actuals.batches, runId)
+  const finalized = await ok('productionComplete', 'batches', {
+    id: runId, expectedRevision: recordedRun.revision, lines: recordedRun.lines,
+  })
+  expect(find(finalized.products, id).quantity).toBe(2)
+  const request = { id: 'planner-leftovers-disposition', sourceKind: 'run', sourceId: runId,
+    rows: [{ productId: id, taken: 2, sold: 0, leftover: 2,
+      splits: [{ outcomeId: 'carry', quantity: 1 }, { outcomeId: 'waste', quantity: 1 }] }] }
+  const posted = await ok('recordLeftovers', 'settings', request)
+  expect(find(posted.products, id).quantity).toBe(0)
+  expect(posted.products.find((row: Item) => row.leftoverOrigin === id)?.quantity).toBe(1)
+  expect(posted.ledger.filter((row: Item) => row.sourceId === request.id)).toHaveLength(3)
+  expect(posted.expenses.find((row: Item) => row.leftoverRecordId === request.id)?.amount).toBeGreaterThan(0)
+  const retry = await ok('recordLeftovers', 'settings', request)
+  expect(retry.ledger).toEqual(posted.ledger)
+})
